@@ -91,7 +91,16 @@ impl CasmRule {
         if self.chord_mute != 0 {
             let bit = spec.yamaha_bit.min(39);
             if (self.chord_mute & (1_u64 << bit)) == 0 {
-                return false;
+                // Some SFF styles split Chord1 into Major (bits 0..7) and Minor (bits 8..18)
+                // while leaving Dom7..Dom13 bits (19..29) unset on both tracks. Allow the
+                // Major-only track to sound on Dom7-family chords instead of going silent.
+                let is_dom7_family = (19..=29).contains(&bit);
+                let has_any_dom7_bit = (self.chord_mute & (0x07FF_u64 << 19)) != 0;
+                let is_major_only_track =
+                    (self.chord_mute & 1) != 0 && (self.chord_mute & (1 << 8)) == 0;
+                if !(is_dom7_family && !has_any_dom7_bit && is_major_only_track) {
+                    return false;
+                }
             }
         }
         let root_mask = self.note_mute & 0x0FFF;
@@ -128,7 +137,46 @@ impl CasmRule {
         is_drum: bool,
         is_bass: bool,
     ) -> Option<u8> {
+        self.transpose_note_with_range_mode(raw_note, spec, is_drum, is_bass, false, false)
+    }
+
+    /// Kontakt sample maps may intentionally use keys outside the piano range.
+    /// Keep the legacy transposer unchanged for Music Studio and SoundFont styles.
+    pub fn transpose_note_kontakt(
+        &self,
+        raw_note: u8,
+        spec: TargetChordSpec,
+        is_drum: bool,
+        is_bass: bool,
+        triad_only_chord_track: bool,
+    ) -> Option<u8> {
+        self.transpose_note_with_range_mode(
+            raw_note,
+            spec,
+            is_drum,
+            is_bass,
+            true,
+            triad_only_chord_track,
+        )
+    }
+
+    fn transpose_note_with_range_mode(
+        &self,
+        raw_note: u8,
+        spec: TargetChordSpec,
+        is_drum: bool,
+        is_bass: bool,
+        kontakt_range: bool,
+        triad_only_chord_track: bool,
+    ) -> Option<u8> {
         let r = self.select_range(raw_note);
+        let fold = |pitch| {
+            if kontakt_range {
+                fold_note_into_kontakt_range(pitch, r)
+            } else {
+                fold_note_into_range(pitch, r)
+            }
+        };
 
         // Filter out MegaVoice articulation keyswitches when Ctb2 splits them into a fixed FX zone.
         if !is_drum && self.dest_ch != 8 && self.dest_ch != 9 {
@@ -162,16 +210,41 @@ impl CasmRule {
             if tgt_root > r.high_key as i16 && (raw_note as i16 + delta - 12) >= 24 {
                 delta -= 12;
             }
-            return Some(fold_note_into_range(raw_note as i16 + delta, r));
+            return Some(fold(raw_note as i16 + delta));
         }
+
+        let mut eff_spec = spec;
+        if kontakt_range {
+            // In Modo Kontakt, target chords without a 7th/6th extension should not leak a stray
+            // 7th from CMaj7 source patterns.
+            let target_has_seventh_or_sixth = matches!(
+                spec.yamaha_bit,
+                1 | 2 | 5 | 6 | 9 | 11 | 12 | 13 | 14 | 15 | 18 | 19 | 20 | 22 | 23 | 24
+            );
+            if !target_has_seventh_or_sixth {
+                eff_spec.seventh_iv = 0;
+            }
+        }
+
+        let eff_src_chord_type = if kontakt_range
+            && triad_only_chord_track
+            && matches!(self.src_chord_type, 2 | 3 | 5)
+        {
+            // Many Kontakt .STY packs declare CMaj7 (src_chord_type=2) in Ctab even when
+            // the authored MIDI track only has [C, E, G] triad notes. Treat such multi-note
+            // triad tracks as plain Major so 7th/9th chords voice their 7th cleanly.
+            0
+        } else {
+            self.src_chord_type
+        };
 
         let iv = (raw_note as i16 - src_root).rem_euclid(12);
         let target_iv = map_chord_interval(
             iv,
-            self.src_chord_type,
+            eff_src_chord_type,
             r.ntt,
             r.bass_on || is_bass,
-            spec,
+            eff_spec,
         );
 
         let raw_transposed = match r.ntr {
@@ -217,7 +290,7 @@ impl CasmRule {
             }
         };
 
-        Some(fold_note_into_range(raw_transposed, r))
+        Some(fold(raw_transposed))
     }
 }
 
@@ -424,8 +497,30 @@ fn infer_gm_program_from_hint_and_dest(upper: &str, dest_ch: u8) -> u16 {
 }
 
 fn fold_note_into_range(raw_transposed: i16, r: &CasmRangeRule) -> u8 {
-    let lo = r.note_low.min(r.note_high).max(21) as i16;
-    let hi = r.note_high.max(r.note_low).min(108) as i16;
+    let raw_lo = r.note_low.min(r.note_high) as i16;
+    let raw_hi = r.note_high.max(r.note_low) as i16;
+    let (lo, hi) = if raw_hi < 21 {
+        (21_i16, 108_i16)
+    } else {
+        let lo = raw_lo.max(21).min(108);
+        let hi = raw_hi.min(108).max(lo);
+        (lo, hi)
+    };
+    let mut pitch = raw_transposed;
+    while pitch < lo && pitch + 12 <= hi {
+        pitch += 12;
+    }
+    while pitch > hi && pitch - 12 >= lo {
+        pitch -= 12;
+    }
+    pitch.clamp(lo, hi) as u8
+}
+
+/// Folds a transposed MIDI note into the full 0..=127 CASM range for Kontakt packs
+/// whose sample maps legitimately live below A0 (e.g. 0..11 or 12..23 loop/chord triggers).
+fn fold_note_into_kontakt_range(raw_transposed: i16, r: &CasmRangeRule) -> u8 {
+    let lo = r.note_low.min(r.note_high).min(127) as i16;
+    let hi = r.note_high.max(r.note_low).min(127) as i16;
     let mut pitch = raw_transposed;
     while pitch < lo && pitch + 12 <= hi {
         pitch += 12;
@@ -480,6 +575,24 @@ fn map_chord_interval(
     };
 
     if iv == 0 {
+        // When a non-bass Chord/Pad pattern is authored as a plain 3-note triad (Major=0 or Minor=8)
+        // with no 7th in the source pattern, voice 7th/9th/dim7 chords by shifting root notes in
+        // chord tracks to the chord's 7th (matching Music Studio / Yamaha Chord NTT voicing),
+        // while Bass keeps the solid root.
+        let is_plain_triad_source = matches!(src_chord_type, 0 | 8);
+        let target_is_seventh = matches!(
+            spec.yamaha_bit,
+            2 | 5 | 11 | 12 | 13 | 14 | 15 | 18 | 19 | 20 | 22 | 23 | 24
+        );
+        if is_plain_triad_source
+            && target_is_seventh
+            && !is_bass_mode
+            && ntt != NttRule::Bass
+            && ntt != NttRule::Bypass
+            && safe_7th > 0
+        {
+            return safe_7th - 12;
+        }
         return 0;
     }
 
