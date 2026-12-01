@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 pub const DEFAULT_MUSIC_STUDIO_DIR: &str =
     "/home/data/.config/hydralauncher/wine-prefixes/1174180/drive_c/users/steamuser/AppData/Local/Programs/Music Studio";
-pub const USER_DOCUMENTS_RHYTHMS_DIR: &str = "/home/data/Documents/Ritmos_Forro_Music_Studio";
+pub const USER_DOCUMENTS_RHYTHMS_DIR: &str =
+    "/run/media/data/hd-externo-1tb/Documents-hd/teclado-mid/Ritmos_Forro_Music_Studio";
 pub const USER_DOCUMENTS_KEYBOARDS_DIR: &str = "/home/data/Documents/Ritmos de Teclados";
 pub const USER_DOCUMENTS_KEYBOARD_DIR: &str = USER_DOCUMENTS_KEYBOARDS_DIR;
 pub const USER_DOCUMENTS_INSTRUMENTS_DIR: &str = "/home/data/Documents/instrumentos pack";
@@ -1830,8 +1831,6 @@ pub fn list_music_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
 pub fn list_all_music_packages() -> Vec<MusicPackageEntry> {
     let mut raw = Vec::new();
     scan_dir_for_packages(Path::new(USER_DOCUMENTS_RHYTHMS_DIR), 2, &mut raw);
-    scan_dir_for_packages(Path::new(USER_DOCUMENTS_KEYBOARD_DIR), 5, &mut raw);
-    scan_dir_for_packages(Path::new(DEFAULT_MUSIC_STUDIO_DIR), 1, &mut raw);
 
     let mut seen_paths = HashSet::new();
     let mut deduped = Vec::with_capacity(raw.len());
