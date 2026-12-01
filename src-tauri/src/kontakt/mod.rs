@@ -9,8 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const USER_DOWNLOADS_KONTAKT_DIR: &str = "/home/data/Downloads/ritmos kontakt 2026";
-pub const USER_DOCUMENTS_KONTAKT_DIR: &str = "/home/data/Documents/Ritmos Kontakt";
+pub const USER_DOWNLOADS_KONTAKT_DIR: &str =
+    "/run/media/data/hd-externo-1tb/Documents-hd/teclado-mid/ritmos kontakt 2026";
+pub const USER_DOCUMENTS_KONTAKT_DIR: &str = USER_DOWNLOADS_KONTAKT_DIR;
 
 const NCW_MAGIC: [u8; 4] = [0x01, 0xa8, 0x9e, 0xd6];
 const NCW_BLOCK_MAGIC: u32 = 0x3e9a_0c16;
@@ -1602,7 +1603,6 @@ fn scan_dir_for_kontakt(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntr
 pub fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
     let mut raw = Vec::new();
     scan_dir_for_kontakt(Path::new(USER_DOWNLOADS_KONTAKT_DIR), 4, &mut raw);
-    scan_dir_for_kontakt(Path::new(USER_DOCUMENTS_KONTAKT_DIR), 4, &mut raw);
 
     let mut seen = HashSet::new();
     let mut deduped = Vec::with_capacity(raw.len());
