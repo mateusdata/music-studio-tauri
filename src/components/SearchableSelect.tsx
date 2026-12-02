@@ -5,6 +5,15 @@ export interface SearchableOption {
   value: string;
   label: string;
   sublabel?: string;
+  searchText?: string;
+}
+
+function normalizeSearch(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[_\-./\\]+/g, " ")
+    .toLowerCase();
 }
 
 export interface SearchableOptionGroup {
@@ -52,9 +61,8 @@ export function SearchableSelect({
 
   const tokens = useMemo(
     () =>
-      query
+      normalizeSearch(query)
         .trim()
-        .toLowerCase()
         .split(/\s+/)
         .filter((t) => t.length > 0),
     [query],
@@ -67,7 +75,9 @@ export function SearchableSelect({
       .map((group) => ({
         label: group.label,
         items: group.items.filter((item) => {
-          const haystack = `${item.label} ${item.sublabel ?? ""} ${group.label}`.toLowerCase();
+          const haystack = normalizeSearch(
+            `${item.label} ${item.sublabel ?? ""} ${item.searchText ?? ""} ${group.label}`,
+          );
           return tokens.every((tok) => haystack.includes(tok));
         }),
       }))
@@ -79,7 +89,9 @@ export function SearchableSelect({
     const list = options ?? [];
     if (tokens.length === 0) return list;
     return list.filter((opt) => {
-      const haystack = `${opt.label} ${opt.sublabel ?? ""}`.toLowerCase();
+      const haystack = normalizeSearch(
+        `${opt.label} ${opt.sublabel ?? ""} ${opt.searchText ?? ""}`,
+      );
       return tokens.every((tok) => haystack.includes(tok));
     });
   }, [groups, options, tokens]);

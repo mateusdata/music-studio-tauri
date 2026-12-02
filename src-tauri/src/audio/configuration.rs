@@ -59,7 +59,7 @@ pub(super) struct SavedConfiguration {
 }
 
 pub(super) fn valid_buffer_size(size: u32) -> bool {
-    matches!(size, 64 | 128 | 256 | 512 | 1024)
+    matches!(size, 256 | 512 | 1024)
 }
 
 pub(super) fn default_configuration_path() -> PathBuf {

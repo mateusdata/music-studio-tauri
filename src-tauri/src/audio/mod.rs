@@ -563,7 +563,7 @@ impl AudioEngineManager {
             telemetry: RwLock::new(EngineTelemetry {
                 sample_rate: 48000,
                 buffer_size: 0,
-                requested_buffer_size: 256,
+                requested_buffer_size: 512,
                 audio_error: None,
                 configuration_error: None,
                 latency_ms: 0.0,
@@ -606,7 +606,7 @@ impl AudioEngineManager {
         });
 
         let (reconfigure_tx, reconfigure_rx) = mpsc::channel::<BufferRequest>();
-        let requested_buffer_size = Arc::new(AtomicU32::new(256));
+        let requested_buffer_size = Arc::new(AtomicU32::new(512));
 
         // Start real-time cpal audio output or fallback headless DSP thread on an audio supervisor thread
         let stream_shared = Arc::clone(&shared);
@@ -1610,7 +1610,15 @@ impl AudioEngineManager {
         tmp.user_imported_instruments = self.shared.user_imported_instruments.read().clone();
         if let Some(old_pkg) = self.shared.active_music_package.read().clone() {
             tmp.package = Some(old_pkg);
-            tmp.upper1_instrument = self.shared.arranger_summary.read().upper1_instrument;
+            let prev = self.shared.arranger_summary.read();
+            tmp.upper1_instrument = prev.upper1_instrument;
+            tmp.rhythm_playing = prev.rhythm_playing;
+            tmp.sync_start = prev.sync_start;
+            tmp.auto_fill = prev.auto_fill;
+            tmp.detected_chord_root = prev.detected_chord_root;
+            tmp.detected_chord_quality =
+                crate::music_studio::ChordQuality::from_str(&prev.detected_chord_quality);
+            tmp.detected_chord_label = prev.detected_chord.clone();
         }
         tmp.load_package(Arc::new(parsed));
         let pkg_arc = tmp
@@ -2183,7 +2191,7 @@ mod tests {
             telemetry: RwLock::new(EngineTelemetry {
                 sample_rate: 48000,
                 buffer_size: 0,
-                requested_buffer_size: 256,
+                requested_buffer_size: 512,
                 audio_error: None,
                 configuration_error: None,
                 latency_ms: 0.0,
@@ -2644,12 +2652,14 @@ mod tests {
 
     #[test]
     fn test_set_audio_buffer_size() {
-        for size in [64, 128, 256, 512, 1024] { assert!(configuration::valid_buffer_size(size)); }
-        for size in [0, 24, 99, 150, 190, 192, 210, 2048] { assert!(!configuration::valid_buffer_size(size)); }
+        for size in [256, 512, 1024] { assert!(configuration::valid_buffer_size(size)); }
+        for size in [0, 24, 64, 99, 128, 150, 190, 192, 210, 2048] { assert!(!configuration::valid_buffer_size(size)); }
         let mgr = isolated_manager();
         mgr.shared.telemetry.write().audio_active = false;
+        assert!(mgr.set_audio_buffer_size(64).is_err());
+        assert!(mgr.set_audio_buffer_size(128).is_err());
         assert!(mgr.set_audio_buffer_size(99).is_err());
         assert!(mgr.set_audio_buffer_size(150).is_err());
-        assert_eq!(mgr.requested_buffer_size.load(Ordering::Relaxed), 256);
+        assert_eq!(mgr.requested_buffer_size.load(Ordering::Relaxed), 512);
     }
 }

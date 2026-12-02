@@ -216,7 +216,7 @@ export function App() {
   const [midiConfigReady, setMidiConfigReady] = useState(() => !engineClient.isTauri());
   const [sustainOn, setSustainOn] = useState(false);
   const [masterVolumeDb, setMasterVolumeDb] = useState<number>(-4.0);
-  const [bufferSize, setBufferSize] = useState<number>(256);
+  const [bufferSize, setBufferSize] = useState<number>(512);
   const [logsOpen, setLogsOpen] = useState(false);
   const [logs, setLogs] = useState<StudioLogEntry[]>([]);
   const logSequence = useRef(0);
@@ -338,7 +338,7 @@ export function App() {
     [snapshot],
   );
 
-  const handleLoadPackage = useCallback(async (filePath: string) => {
+  const handleLoadPackage = useCallback(async (filePath: string, autoPlayOnSwitch = true) => {
     if (!filePath) return;
     arrangerRevision.current++;
     if (!engineClient.isTauri()) {
@@ -354,13 +354,17 @@ export function App() {
         file_name: name,
         file_path: filePath,
         source_format: isSty ? "sty" : "music",
+        rhythm_playing: autoPlayOnSwitch ? true : prev.rhythm_playing,
       }));
       setStatusMsg(`Preview selecionado: ${name}`);
       return;
     }
     setStatusMsg("Importando pacote...");
     try {
-      const nextState = await engineClient.loadMusicPackage(filePath);
+      let nextState = await engineClient.loadMusicPackage(filePath);
+      if (autoPlayOnSwitch && !nextState.rhythm_playing && nextState.styles.length > 0) {
+        nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+      }
       arrangerRevision.current++;
       lastMusicPackagePath.current = nextState.file_path;
       setArranger(nextState);
@@ -461,7 +465,7 @@ export function App() {
         setAppMode("music_studio");
         const restorePath = lastMusicPackagePath.current || packages[0]?.file_path;
         if (restorePath) {
-          await handleLoadPackage(restorePath);
+          await handleLoadPackage(restorePath, false);
         }
       }
     },
@@ -611,7 +615,7 @@ export function App() {
   );
 
   const handleBufferSizeChange = useCallback(async (nextSize: number) => {
-    if (bufferPending.current || ![64, 128, 256, 512, 1024].includes(nextSize)) return;
+    if (bufferPending.current || ![256, 512, 1024].includes(nextSize)) return;
     if (!engineClient.isTauri()) {
       setBufferSize(nextSize);
       return;
@@ -656,10 +660,13 @@ export function App() {
   const handleSelectStyle = useCallback(async (idx: number) => {
     if (!Number.isFinite(idx)) return;
     if (!engineClient.isTauri()) {
-      setArranger((prev) => ({ ...prev, active_style_index: idx }));
+      setArranger((prev) => ({ ...prev, active_style_index: idx, rhythm_playing: true }));
       return;
     }
-    const nextState = await engineClient.setArrangerStyle(idx);
+    let nextState = await engineClient.setArrangerStyle(idx);
+    if (!nextState.rhythm_playing && nextState.styles.length > 0) {
+      nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+    }
     arrangerRevision.current++;
     setArranger(nextState);
   }, []);

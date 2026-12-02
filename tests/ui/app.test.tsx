@@ -340,7 +340,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
     expect(keyG3).not.toHaveClass("split-chord-zone");
     expect(keyG3).toHaveClass("split-point-edge");
     expect(within(keyboard).getByTestId("split-divider-line")).toBeInTheDocument();
-    expect(screen.getByLabelText("Audio Buffer Size")).toHaveValue("256");
+    expect(screen.getByLabelText("Audio Buffer Size")).toHaveValue("512");
     for (const oct of [3, 4, 5, 6, 7, 8]) {
       expect(keyboard.querySelector(`.key-oct-${oct}`)).toBeInTheDocument();
     }
@@ -472,7 +472,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
       );
     const bufSpy = vi
       .spyOn(engineClient, "setAudioBufferSize")
-      .mockResolvedValue({ ...telemetry, buffer_size: 128, latency_ms: 2.7 });
+      .mockResolvedValue({ ...telemetry, requested_buffer_size: 256, buffer_size: 256, latency_ms: 5.3 });
     const updateParamsSpy = vi.spyOn(engineClient, "updateParams").mockResolvedValue();
     const setPedalSpy = vi.spyOn(engineClient, "setPedal").mockResolvedValue();
 
@@ -496,9 +496,9 @@ describe("Music Studio Tauri Arranger App UI", () => {
       expect(transportSpy).toHaveBeenCalledWith(true, null, null, null, true);
     });
 
-    fireEvent.change(screen.getByLabelText("Audio Buffer Size"), { target: { value: "128" } });
+    fireEvent.change(screen.getByLabelText("Audio Buffer Size"), { target: { value: "256" } });
     await waitFor(() => {
-      expect(bufSpy).toHaveBeenCalledWith(128);
+      expect(bufSpy).toHaveBeenCalledWith(256);
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Aumentar Volume" }));
@@ -977,12 +977,12 @@ describe("VirtualKeyboard component", () => {
 });
 
 describe("Startup, audio negotiation, and maintenance", () => {
-  it("offers every requested buffer size, defaults to 256, and avoids fake zero latency", () => {
+  it("offers every requested buffer size, defaults to 512, and avoids fake zero latency", () => {
     render(<App />);
     const buffer = screen.getByLabelText("Audio Buffer Size");
-    expect(buffer).toHaveValue("256");
+    expect(buffer).toHaveValue("512");
     expect(within(buffer).getAllByRole("option").map((option) => option.getAttribute("value")))
-      .toEqual(["64", "128", "256", "512", "1024"]);
+      .toEqual(["256", "512", "1024"]);
     expect(screen.getByText("— ms")).toBeInTheDocument();
     const footer = screen.getByRole("contentinfo");
     expect(within(footer).queryByText(/MIDI desconectado/)).not.toBeInTheDocument();
@@ -1018,20 +1018,20 @@ describe("Startup, audio negotiation, and maintenance", () => {
 
   it("keeps requested and observed callback sizes distinct and serializes changes", async () => {
     setupTauriStateMocks([], buildMockArrangerState());
-    vi.mocked(engineClient.getTelemetry).mockResolvedValue({ ...buildMockTelemetry(), requested_buffer_size: 128, buffer_size: 256 });
+    vi.mocked(engineClient.getTelemetry).mockResolvedValue({ ...buildMockTelemetry(), requested_buffer_size: 512, buffer_size: 256 });
     let resolveChange!: (value: EngineTelemetry) => void;
     const change = vi.spyOn(engineClient, "setAudioBufferSize").mockReturnValue(new Promise((resolve) => { resolveChange = resolve; }));
     render(<App />);
     const buffer = screen.getByLabelText("Audio Buffer Size");
-    await waitFor(() => expect(buffer).toHaveValue("128"));
+    await waitFor(() => expect(buffer).toHaveValue("512"));
     expect(screen.getByText("5.3 ms")).toBeInTheDocument();
-    fireEvent.change(buffer, { target: { value: "64" } });
+    fireEvent.change(buffer, { target: { value: "256" } });
     expect(buffer).toBeDisabled();
-    fireEvent.change(buffer, { target: { value: "512" } });
+    fireEvent.change(buffer, { target: { value: "1024" } });
     expect(change).toHaveBeenCalledTimes(1);
-    await act(async () => resolveChange({ ...buildMockTelemetry(), requested_buffer_size: 64, buffer_size: 0, latency_ms: 0, audio_active: false }));
+    await act(async () => resolveChange({ ...buildMockTelemetry(), requested_buffer_size: 256, buffer_size: 0, latency_ms: 0, audio_active: false }));
     expect(buffer).not.toBeDisabled();
-    expect(buffer).toHaveValue("64");
+    expect(buffer).toHaveValue("256");
     expect(screen.getByText("— ms")).toBeInTheDocument();
   });
 
@@ -1047,26 +1047,26 @@ describe("Startup, audio negotiation, and maintenance", () => {
     expect(screen.getByRole("dialog", { name: "Logs" })).toHaveTextContent("indisponível");
   });
 
-  it("keeps rejected strict 128 selected, reports the error, then permits explicit 64", async () => {
+  it("keeps rejected strict 256 selected, reports the error, then permits explicit 1024", async () => {
     setupTauriStateMocks([], buildMockArrangerState());
-    vi.mocked(engineClient.getTelemetry).mockResolvedValue({ ...buildMockTelemetry(), requested_buffer_size: 256 });
+    vi.mocked(engineClient.getTelemetry).mockResolvedValue({ ...buildMockTelemetry(), requested_buffer_size: 512 });
     const change = vi.spyOn(engineClient, "setAudioBufferSize")
       .mockRejectedValueOnce(new Error("Exact buffer rejected"))
-      .mockResolvedValueOnce({ ...buildMockTelemetry(), requested_buffer_size: 64, buffer_size: 16, latency_ms: 1 / 3 });
+      .mockResolvedValueOnce({ ...buildMockTelemetry(), requested_buffer_size: 1024, buffer_size: 1024, latency_ms: 1024 / 48 });
     render(<App />);
     await screen.findByText("5.3 ms");
     const buffer = screen.getByLabelText("Audio Buffer Size");
-    fireEvent.change(buffer, { target: { value: "128" } });
+    fireEvent.change(buffer, { target: { value: "256" } });
     const logs = await screen.findByRole("dialog", { name: "Logs" });
     expect(logs).toHaveTextContent("Exact buffer rejected");
-    expect(buffer).toHaveValue("128");
+    expect(buffer).toHaveValue("256");
     expect(change).toHaveBeenCalledTimes(1);
-    expect(change).toHaveBeenNthCalledWith(1, 128);
+    expect(change).toHaveBeenNthCalledWith(1, 256);
     fireEvent.click(screen.getByRole("button", { name: "Fechar logs" }));
-    fireEvent.change(buffer, { target: { value: "64" } });
+    fireEvent.change(buffer, { target: { value: "1024" } });
     await waitFor(() => expect(buffer).not.toBeDisabled());
-    expect(change).toHaveBeenNthCalledWith(2, 64);
-    expect(buffer).toHaveValue("64");
+    expect(change).toHaveBeenNthCalledWith(2, 1024);
+    expect(buffer).toHaveValue("1024");
   });
 
   it("keeps audio/configuration diagnostics only in closable logs and allows clearing", async () => {

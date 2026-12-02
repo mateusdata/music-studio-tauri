@@ -127,11 +127,16 @@ export function ArrangerTopbar({
 
   const packageOptions = useMemo(() => {
     if (isKontaktMode) {
-      return kontaktPackages.map((pkg) => ({
-        value: pkg.file_path,
-        label: pkg.file_name,
-        sublabel: pkg.version ? `[${pkg.version}]` : "[Kontakt]",
-      }));
+      return kontaktPackages.map((pkg) => {
+        const parts = pkg.file_path.split(/[\\/]/).filter(Boolean);
+        const parentFolder = parts.length >= 2 ? parts[parts.length - 2] : "";
+        return {
+          value: pkg.file_path,
+          label: pkg.file_name,
+          sublabel: parentFolder || (pkg.version ? `[${pkg.version}]` : "[Kontakt]"),
+          searchText: pkg.file_path,
+        };
+      });
     }
     return packages
       .filter((pkg) => formatFilter === "all" || getPackageFormat(pkg) === formatFilter)
@@ -139,6 +144,7 @@ export function ArrangerTopbar({
         value: pkg.file_path,
         label: pkg.file_name,
         sublabel: formatPackageSublabel(pkg),
+        searchText: pkg.file_path,
       }));
   }, [isKontaktMode, kontaktPackages, packages, formatFilter]);
 
@@ -220,7 +226,7 @@ export function ArrangerTopbar({
           value={activePackagePath}
           onChange={isKontaktMode ? onLoadKontaktPackage : onLoadPackage}
           searchPlaceholder={
-            isKontaktMode ? "Pesquisar pacote Kontakt..." : "Pesquisar pacote .Music..."
+            isKontaktMode ? "Pesquisar ritmo Kontakt..." : "Pesquisar pacote .Music..."
           }
           options={packageOptions}
         />
@@ -347,8 +353,6 @@ export function ArrangerTopbar({
             onChange={(e) => onBufferSizeChange(Number(e.target.value))}
             title="Buffer estrito em frames: sem dobrar, arredondar ou tentar outro tamanho. Se rejeitado, a saída fica parada com erro nos Logs."
           >
-            <option value="64">64 buf</option>
-            <option value="128">128 buf</option>
             <option value="256">256 buf</option>
             <option value="512">512 buf</option>
             <option value="1024">1024 buf</option>
