@@ -2839,25 +2839,124 @@ fn music_chord_type(quality: ChordQuality) -> usize {
     }
 }
 
-fn transpose_music_track_note(note: u8, target_root: u8, target_quality: ChordQuality, rule: MusicChordRule) -> u8 {
-    if rule.mode == 5 { return note; }
+fn transpose_music_track_note(
+    note: u8,
+    target_root: u8,
+    target_quality: ChordQuality,
+    rule: MusicChordRule,
+    is_bass: bool,
+) -> u8 {
+    if rule.mode == 5 {
+        return note;
+    }
     let source_root = (rule.source_root % 12) as i16;
     let target_root = (target_root % 12) as i16;
     let interval = (note as i16 - source_root).rem_euclid(12) as i8;
     let mut result = note as i16 - source_root + target_root;
     if rule.mode != 6 {
-        let src = MUSIC_CHORD_INTERVALS.get(rule.source_type as usize).unwrap_or(&MUSIC_CHORD_INTERVALS[0]);
+        let src = MUSIC_CHORD_INTERVALS
+            .get(rule.source_type as usize)
+            .unwrap_or(&MUSIC_CHORD_INTERVALS[0]);
         let dst = &MUSIC_CHORD_INTERVALS[music_chord_type(target_quality)];
-        if let Some(position) = src.iter().position(|&iv| iv == interval) {
-            if dst[position] >= 0 { result += (dst[position] - interval) as i16; }
+        let src_has_seventh = src[3] >= 0;
+        let mapped_interval = if let Some(position) = src.iter().position(|&iv| iv == interval) {
+            if dst[position] >= 0 {
+                dst[position] as i16
+            } else {
+                interval as i16
+            }
+        } else {
+            interval as i16
+        };
+        let mut delta = mapped_interval - interval as i16;
+        // When a track is authored as a triad (without a 7th/9th slot in source_type),
+        // voice 7th, 9th, 6th, 11th, and 13th chord extensions on accompaniment tracks
+        // while keeping the bass anchored on the chord root/fifth.
+        if !is_bass && !src_has_seventh {
+            let ext_iv = match target_quality {
+                ChordQuality::Dom7
+                | ChordQuality::Min7
+                | ChordQuality::Min7b5
+                | ChordQuality::Dom7Sus4 => match mapped_interval {
+                    0 => -2,
+                    11 => 10,
+                    other => other,
+                },
+                ChordQuality::Maj7 | ChordQuality::MinMaj7 => match mapped_interval {
+                    0 => -1,
+                    other => other,
+                },
+                ChordQuality::Dim7 | ChordQuality::Six | ChordQuality::Min6 => {
+                    match mapped_interval {
+                        0 => -3,
+                        11 => 9,
+                        other => other,
+                    }
+                }
+                ChordQuality::Add9 | ChordQuality::MinAdd9 => match mapped_interval {
+                    0 => 2,
+                    other => other,
+                },
+                ChordQuality::SixNine => match mapped_interval {
+                    0 => 2,
+                    7 => 9,
+                    11 => 9,
+                    other => other,
+                },
+                ChordQuality::Dom9 | ChordQuality::Min9 => match mapped_interval {
+                    0 => 2,
+                    7 => 10,
+                    11 => 10,
+                    other => other,
+                },
+                ChordQuality::Maj9 => match mapped_interval {
+                    0 => 2,
+                    7 => 11,
+                    other => other,
+                },
+                ChordQuality::Dom11 => match mapped_interval {
+                    0 => -2,
+                    4 => 5,
+                    11 => 10,
+                    other => other,
+                },
+                ChordQuality::Min11 => match mapped_interval {
+                    0 => -2,
+                    7 => 5,
+                    11 => 10,
+                    other => other,
+                },
+                ChordQuality::Dom13 | ChordQuality::Min13 => match mapped_interval {
+                    0 => -2,
+                    7 => 9,
+                    11 => 10,
+                    other => other,
+                },
+                ChordQuality::Maj13 => match mapped_interval {
+                    0 => -1,
+                    7 => 9,
+                    other => other,
+                },
+                _ => mapped_interval,
+            };
+            delta += ext_iv - mapped_interval;
         }
+        result += delta;
     }
     let low = rule.note_low as i16;
     let high = rule.note_high.max(rule.note_low) as i16;
-    while result < low && result < 116 { result += 12; }
-    while result > high && result - 12 >= low { result -= 12; }
-    while result < 21 { result += 12; }
-    while result > 108 { result -= 12; }
+    while result < low && result < 116 {
+        result += 12;
+    }
+    while result > high && result - 12 >= low {
+        result -= 12;
+    }
+    while result < 21 {
+        result += 12;
+    }
+    while result > 108 {
+        result -= 12;
+    }
     result.clamp(0, 127) as u8
 }
 
@@ -3224,7 +3323,13 @@ fn collect_section_events(
                     + track.key_move as i16
                     + (track.octave_shift * 12) as i16)
                     .clamp(0, 127) as u8;
-                transpose_music_track_note(shifted, detected_chord_root, detected_chord_quality, rule)
+                transpose_music_track_note(
+                    shifted,
+                    detected_chord_root,
+                    detected_chord_quality,
+                    rule,
+                    is_bass,
+                )
             } else {
                 let shifted = (ev.midi_note as i16
                     + track.key_move as i16
@@ -4661,10 +4766,29 @@ mod tests {
             mode: 0, solo: false, source_root: 9, source_type: 1,
             note_low: 0, note_high: 127,
         };
-        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Minor, rule), 60);
-        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Major, rule), 61);
+        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Minor, rule, false), 60);
+        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Major, rule, false), 61);
+        // 7th and 9th chord extensions on triad-authored accompaniment tracks
+        let c_maj_rule = MusicChordRule {
+            mode: 0, solo: false, source_root: 0, source_type: 0,
+            note_low: 0, note_high: 127,
+        };
+        // C7 (Dom7): root -> Bb (b7) on accompaniment, root stays C on bass
+        assert_eq!(transpose_music_track_note(60, 0, ChordQuality::Dom7, c_maj_rule, false), 58);
+        assert_eq!(transpose_music_track_note(36, 0, ChordQuality::Dom7, c_maj_rule, true), 36);
+        // Cmaj7: root -> B (maj7)
+        assert_eq!(transpose_music_track_note(60, 0, ChordQuality::Maj7, c_maj_rule, false), 59);
+        // Cadd9: root -> D (9th)
+        assert_eq!(transpose_music_track_note(60, 0, ChordQuality::Add9, c_maj_rule, false), 62);
+        // C7(9) (Dom9): root -> D (9th), fifth -> Bb (b7)
+        assert_eq!(transpose_music_track_note(60, 0, ChordQuality::Dom9, c_maj_rule, false), 62);
+        assert_eq!(transpose_music_track_note(67, 0, ChordQuality::Dom9, c_maj_rule, false), 70);
+        // Am9 on A-minor authored track: root A -> B (9th), fifth E -> G (b7), minor 3rd C stays C
+        assert_eq!(transpose_music_track_note(57, 9, ChordQuality::Min9, rule, false), 59);
+        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Min9, rule, false), 60);
+        assert_eq!(transpose_music_track_note(64, 9, ChordQuality::Min9, rule, false), 67);
         rule.mode = 5;
-        assert_eq!(transpose_music_track_note(60, 2, ChordQuality::Major, rule), 60);
+        assert_eq!(transpose_music_track_note(60, 2, ChordQuality::Major, rule, false), 60);
     }
 
     #[test]
