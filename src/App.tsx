@@ -1118,20 +1118,8 @@ export function App() {
       {logsOpen && <LogsDialog entries={logs} telemetry={telemetry} onClear={() => setLogs([])} onClose={() => setLogsOpen(false)} />}
       {velocityOpen && <VelocitySettings config={midiConfig} onChange={handleVelocityCurve} onClose={() => setVelocityOpen(false)} />}
       <main className="arranger-workspace">
-        {/* ROW 1: 3-Column Hardware Arranger Console (Mixer | LCD & Chords | Voices & Split/Scan) */}
-        <div className="arranger-console-grid">
-          <MixerPanel
-            masterVolumeDb={masterVolumeDb}
-            trackVolumes={arranger.track_volumes}
-            trackInstruments={arranger.track_instruments}
-            instruments={arranger.instruments}
-            soundfontName={arranger.soundfont_name}
-            onMasterVolumeChange={handleMasterVolumeChange}
-            onTrackVolumeChange={handleTrackVolume}
-            onTrackInstrumentChange={handleTrackInstrumentChange}
-            onPickSoundfont={handlePickSoundfontDialog}
-          />
-
+        {/* ROW 1: Minimalist 2-Column Console (LCD & Chords | Upper 1 Voice) */}
+        <div className="arranger-console-grid arranger-console-grid-minimal">
           <LcdPanel
             arranger={arranger}
             onTogglePlay={handleTogglePlay}
@@ -1150,9 +1138,22 @@ export function App() {
           />
         </div>
 
-        {/* ROW 2: Hardware Intro / Variation / Fill / Ending & Start/Stop Strip */}
+        {/* ROW 2: Collapsible Track Mixer & SoundFont Drawer (minimized by default) */}
+        <MixerPanel
+          masterVolumeDb={masterVolumeDb}
+          trackVolumes={arranger.track_volumes}
+          trackInstruments={arranger.track_instruments}
+          instruments={arranger.instruments}
+          soundfontName={arranger.soundfont_name}
+          onMasterVolumeChange={handleMasterVolumeChange}
+          onTrackVolumeChange={handleTrackVolume}
+          onTrackInstrumentChange={handleTrackInstrumentChange}
+          onPickSoundfont={handlePickSoundfontDialog}
+        />
+
+        {/* ROW 3: Two-Layer Rhythm Sections & Transport Strip */}
         <section className="panel-card arranger-rhythm-strip">
-          <div className="rhythm-strip-top">
+          <div className="rhythm-strip-layer rhythm-strip-primary">
             <div className="arranger-transport-strip">
               <button
                 type="button"
@@ -1177,8 +1178,46 @@ export function App() {
               </button>
             </div>
 
-            <div className="sections-matrix-inline">
-              {SECTION_ROWS.map((row) => (
+            <div className="sections-layer-groups">
+              {SECTION_ROWS.slice(0, 2).map((row) => (
+                <div key={row.label} className="section-group-inline">
+                  <span className="section-row-tag">{row.label}</span>
+                  <div className="section-buttons-row">
+                    {row.items.map((secName) => {
+                      const exists = availableSections.has(secName);
+                      const isActive = arranger.active_section === secName;
+                      const isPending = arranger.pending_section === secName;
+                      const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
+                      return (
+                        <button
+                          key={secName}
+                          type="button"
+                          disabled={!exists && arranger.loaded}
+                          aria-keyshortcuts={shortcut}
+                          title={shortcut ? `${secName} (${shortcut})` : secName}
+                          className={`section-btn ${isActive ? "active" : ""} ${
+                            isPending ? "pending" : ""
+                          }`}
+                          onClick={() => handleSectionClick(secName)}
+                        >
+                          <span>{secName}</span>
+                          {shortcut && (
+                            <kbd className="shortcut-kbd" aria-hidden="true">
+                              {shortcut}
+                            </kbd>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rhythm-strip-layer rhythm-strip-secondary">
+            <div className="sections-layer-groups">
+              {SECTION_ROWS.slice(2).map((row) => (
                 <div key={row.label} className="section-group-inline">
                   <span className="section-row-tag">{row.label}</span>
                   <div className="section-buttons-row">

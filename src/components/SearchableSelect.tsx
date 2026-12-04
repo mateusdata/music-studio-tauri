@@ -46,6 +46,7 @@ export function SearchableSelect({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const allItems = useMemo(() => {
     if (groups && groups.length > 0) {
@@ -106,12 +107,19 @@ export function SearchableSelect({
   useEffect(() => {
     if (open) {
       setQuery("");
-      setHighlightIdx(0);
+      const selectedIdx = allItems.findIndex((item) => item.value === value);
+      setHighlightIdx(selectedIdx >= 0 ? selectedIdx : 0);
       requestAnimationFrame(() => {
         inputRef.current?.focus();
+        const activeOption = listRef.current?.querySelector<HTMLElement>(
+          '[role="option"][aria-selected="true"]',
+        );
+        if (activeOption && typeof activeOption.scrollIntoView === "function") {
+          activeOption.scrollIntoView({ block: "center" });
+        }
       });
     }
-  }, [open]);
+  }, [open, allItems, value]);
 
   useEffect(() => {
     if (!open) return;
@@ -228,7 +236,12 @@ export function SearchableSelect({
             )}
           </div>
 
-          <div className="searchable-select-list" role="listbox" aria-label={`${ariaLabel} Options`}>
+          <div
+            ref={listRef}
+            className="searchable-select-list"
+            role="listbox"
+            aria-label={`${ariaLabel} Options`}
+          >
             {flatFiltered.length === 0 ? (
               <div className="searchable-select-empty">Nenhum resultado encontrado</div>
             ) : groups && groups.length > 0 ? (

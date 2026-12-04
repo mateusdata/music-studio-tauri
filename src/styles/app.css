@@ -2548,6 +2548,217 @@ input[type="range"].studio-range::-webkit-slider-thumb {
 .logs-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: #0009; }
 .logs-dialog { display: flex; flex-direction: column; width: min(850px, 100%); max-height: 85vh; padding: 18px; gap: 12px; border: 1px solid #40516b; border-radius: 10px; background: #101827; color: #dce6f3; box-shadow: 0 15px 70px #0009; }
 .logs-dialog .panel-title { display: flex; justify-content: space-between; align-items: center; }
+
+/* ============================================================================
+ * Minimalist Studio Layout & Refined Visual Hierarchy
+ * ============================================================================ */
+.arranger-workspace {
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.panel-card {
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(180deg, rgba(17, 24, 39, 0.94) 0%, rgba(13, 19, 31, 0.96) 100%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.arranger-console-grid.arranger-console-grid-minimal {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .arranger-console-grid.arranger-console-grid-minimal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Rhythm Previous / Next stepper */
+.rhythm-step-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.btn-icon-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+}
+
+.btn-icon-step:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.9);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #ffffff;
+}
+
+/* Dropdown menu sections (MIDI selector inside Opções) */
+.tools-menu-section {
+  display: grid;
+  gap: 4px;
+  padding: 2px 2px 4px;
+}
+
+.tools-menu-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.tools-menu-select {
+  width: 100%;
+  max-width: none;
+}
+
+.tools-menu-divider {
+  height: 1px;
+  margin: 2px 0;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+/* Collapsible Mixer drawer */
+.arranger-mixer-card.is-collapsed {
+  padding: 8px 14px;
+}
+
+.arranger-mixer-card.is-collapsed .panel-title {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.panel-title-collapsible {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.panel-collapse-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.panel-collapse-trigger:hover {
+  color: #93c5fd;
+}
+
+.mixer-collapsible-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* Voices panel minimalist focus on Upper 1 */
+.panel-title-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.voice-slots-primary {
+  margin-bottom: 0;
+}
+
+.voice-slot-box-primary {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.voices-advanced-drawer {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+/* Two-layer Rhythm Sections Strip */
+.arranger-rhythm-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.rhythm-strip-layer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+
+.rhythm-strip-secondary {
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.sections-layer-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  flex: 1;
+}
+
+.section-group-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-row-tag {
+  min-width: 66px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.section-buttons-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.section-btn {
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.18);
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.section-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.85);
+  border-color: rgba(148, 163, 184, 0.35);
+}
 .logs-dialog p { margin: 0; color: #9caec4; }
 .logs-audio-info { display: flex; flex-direction: column; gap: 5px; padding: 10px; background: #172338; border-radius: 6px; font-size: 12px; }
 .logs-entries { list-style: none; padding: 0; margin: 0; overflow: auto; min-height: 80px; flex: 1; }

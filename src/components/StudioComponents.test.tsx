@@ -884,6 +884,9 @@ describe("Studio UI components", () => {
 
     render(<App />);
 
+    // Mixer and Camadas & Split start collapsed by default
+    expect(screen.queryByLabelText("Drum Volume")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Alternar Mixer de Trilhas e SoundFont" }));
     expect(await screen.findByLabelText("Drum Volume")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Caminho manual .Music" })).not.toBeInTheDocument();
 
@@ -897,6 +900,7 @@ describe("Studio UI components", () => {
       expect(bufSpy).toHaveBeenCalledWith(512);
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Camadas e Split" }));
     fireEvent.click(screen.getByRole("button", { name: "CHORD LOWER" }));
     await waitFor(() => {
       expect(voiceSpy).toHaveBeenCalledWith("split", null, null, null, false, null, null, null);
@@ -1089,5 +1093,48 @@ describe("Arranger F1-F12 keyboard shortcuts", () => {
     expect(screen.getByRole("button", { name: "Intro 1" })).toHaveClass("active");
     fireEvent.keyDown(window, { key: "F6" });
     expect(screen.getByRole("button", { name: "Variation 2" })).toHaveClass("active");
+  });
+
+  it("enforces minimalist layout: hides voices counter, places imports in Arquivo and MIDI in Opções, steps rhythms, and auto-scrolls selected option", async () => {
+    vi.spyOn(engineClient, "isTauri").mockReturnValue(false);
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    render(<App />);
+
+    // 0 voices counter removed
+    expect(screen.queryByText(/voices/i)).not.toBeInTheDocument();
+
+    // .Music is active by default
+    const filterGroup = screen.getByRole("group", { name: "Filtro de formato da biblioteca" });
+    expect(within(filterGroup).getByRole("button", { name: ".Music" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Arquivo menu holds import actions, Opções menu holds MIDI Input
+    expect(screen.getByLabelText("Arquivo")).toBeInTheDocument();
+    const optionsMenu = screen.getByLabelText("Ferramentas").closest("details");
+    expect(optionsMenu).not.toBeNull();
+    expect(within(optionsMenu!).getByLabelText("MIDI Input")).toBeInTheDocument();
+
+    // Next / Previous rhythm buttons step across packages in preview mode
+    expect(screen.getByLabelText("Music Package Selector Trigger")).toHaveTextContent(
+      "Josiran_Pisadinha_GR.Music",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Próximo ritmo" }));
+    expect(screen.getByLabelText("Music Package Selector Trigger")).toHaveTextContent(
+      "Arrasta_Pe_Forro_GR.Music",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ritmo anterior" }));
+    expect(screen.getByLabelText("Music Package Selector Trigger")).toHaveTextContent(
+      "Josiran_Pisadinha_GR.Music",
+    );
+
+    // Opening SearchableSelect scrolls the currently selected option into view
+    fireEvent.click(screen.getByLabelText("Music Package Selector Trigger"));
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ block: "center" });
+    });
   });
 });

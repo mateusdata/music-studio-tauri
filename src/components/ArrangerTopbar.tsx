@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
-  Activity,
+  ChevronLeft,
+  ChevronRight,
   Disc,
   FileMusic,
   FolderOpen,
@@ -56,9 +57,9 @@ export interface ArrangerTopbarProps {
 }
 
 const FORMAT_FILTER_OPTIONS: { id: LibraryFormatFilter; label: string }[] = [
-  { id: "all", label: "Todos" },
   { id: "music", label: ".Music" },
   { id: "sty", label: ".STY" },
+  { id: "all", label: "Todos" },
 ];
 
 function getPackageFormat(pkg: MusicPackageEntry): "music" | "sty" {
@@ -122,7 +123,7 @@ export function ArrangerTopbar({
   onMasterVolumeChange,
   onBufferSizeChange,
 }: ArrangerTopbarProps) {
-  const [formatFilter, setFormatFilter] = useState<LibraryFormatFilter>("all");
+  const [formatFilter, setFormatFilter] = useState<LibraryFormatFilter>("music");
   const isKontaktMode = appMode === "kontakt";
 
   const packageOptions = useMemo(() => {
@@ -139,7 +140,9 @@ export function ArrangerTopbar({
       });
     }
     return packages
-      .filter((pkg) => formatFilter === "all" || getPackageFormat(pkg) === formatFilter)
+      .filter(
+        (pkg) => formatFilter === "all" || getPackageFormat(pkg) === formatFilter,
+      )
       .map((pkg) => ({
         value: pkg.file_path,
         label: pkg.file_name,
@@ -157,6 +160,40 @@ export function ArrangerTopbar({
       })),
     [styles],
   );
+
+  const canStepRhythm = styles.length > 1 || packageOptions.length > 1;
+
+  const handleStepRhythm = (delta: -1 | 1) => {
+    if (!canStepRhythm) return;
+
+    if (styles.length > 1) {
+      const nextStyleIdx = activeStyleIndex + delta;
+      if (nextStyleIdx >= 0 && nextStyleIdx < styles.length) {
+        onSelectStyle(nextStyleIdx);
+        return;
+      }
+      if (packageOptions.length <= 1) {
+        onSelectStyle((nextStyleIdx + styles.length) % styles.length);
+        return;
+      }
+    }
+
+    if (packageOptions.length > 1) {
+      const currentPkgIdx = packageOptions.findIndex(
+        (opt) => opt.value === activePackagePath,
+      );
+      const baseIdx = currentPkgIdx >= 0 ? currentPkgIdx : 0;
+      const nextPkg =
+        packageOptions[(baseIdx + delta + packageOptions.length) % packageOptions.length];
+      if (nextPkg) {
+        if (isKontaktMode) {
+          onLoadKontaktPackage(nextPkg.value);
+        } else {
+          onLoadPackage(nextPkg.value);
+        }
+      }
+    }
+  };
 
   const peakPct = Math.min(
     100,
@@ -244,66 +281,110 @@ export function ArrangerTopbar({
           options={styleOptions}
         />
 
-        {isKontaktMode ? (
+        <div className="rhythm-step-group" role="group" aria-label="Navegação de ritmos">
           <button
             type="button"
-            className="btn btn-kontakt"
-            aria-label="Importar Kontakt"
-            onClick={onPickKontaktDialog}
-            title="Importar pacote Kontakt (.nkm / .nki)"
+            className="btn btn-icon-step"
+            aria-label="Ritmo anterior"
+            title="Ritmo anterior"
+            disabled={!canStepRhythm}
+            onClick={() => handleStepRhythm(-1)}
           >
-            <FolderOpen size={13} /> Importar Kontakt
+            <ChevronLeft size={14} />
           </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onPickMusicDialog}
-              title="Abrir pasta do Linux para importar .Music"
-            >
-              <FolderOpen size={13} /> Importar .Music
-            </button>
+          <button
+            type="button"
+            className="btn btn-icon-step"
+            aria-label="Próximo ritmo"
+            title="Próximo ritmo"
+            disabled={!canStepRhythm}
+            onClick={() => handleStepRhythm(1)}
+          >
+            <ChevronRight size={14} />
+          </button>
+        </div>
 
-            <button
-              type="button"
-              className="btn btn-sty"
-              aria-label="Importar .STY"
-              onClick={onPickStyDialog}
-              title="Importar um ou mais arquivos .STY (Yamaha)"
-            >
-              <FileMusic size={13} /> Importar .STY
-            </button>
+        <details className="tools-menu file-menu">
+          <summary className="btn" aria-label="Arquivo">
+            <FolderOpen size={13} /> Arquivo
+          </summary>
+          <div className="tools-menu-content">
+            {isKontaktMode ? (
+              <button
+                type="button"
+                className="btn btn-kontakt"
+                aria-label="Importar Kontakt"
+                onClick={onPickKontaktDialog}
+                title="Importar pacote Kontakt (.nkm / .nki)"
+              >
+                <FolderOpen size={13} /> Importar Kontakt
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPickMusicDialog}
+                  title="Abrir pasta do Linux para importar .Music"
+                >
+                  <FolderOpen size={13} /> Importar .Music
+                </button>
 
-            <button
-              type="button"
-              className="btn btn-sty"
-              aria-label="Pasta .STY"
-              onClick={onPickStyFolderDialog}
-              title="Carregar pasta inteira de ritmos .STY"
-            >
-              <FolderOpen size={13} /> Pasta .STY
-            </button>
-          </>
-        )}
+                <button
+                  type="button"
+                  className="btn btn-sty"
+                  aria-label="Importar .STY"
+                  onClick={() => {
+                    setFormatFilter("all");
+                    onPickStyDialog();
+                  }}
+                  title="Importar um ou mais arquivos .STY (Yamaha)"
+                >
+                  <FileMusic size={13} /> Importar .STY
+                </button>
 
-        <select
-          aria-label="MIDI Input"
-          className="studio-select studio-select-sm topbar-midi-select"
-          value={selectedMidiPort}
-          onChange={(e) => onMidiConnect(e.target.value)}
-        >
-          <option value="">-- MIDI In --</option>
-          {midiPorts.map((p) => (
-            <option key={p.index} value={p.name}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+                <button
+                  type="button"
+                  className="btn btn-sty"
+                  aria-label="Pasta .STY"
+                  onClick={() => {
+                    setFormatFilter("all");
+                    onPickStyFolderDialog();
+                  }}
+                  title="Carregar pasta inteira de ritmos .STY"
+                >
+                  <FolderOpen size={13} /> Pasta .STY
+                </button>
+              </>
+            )}
+          </div>
+        </details>
 
         <details className="tools-menu">
-          <summary className="btn" aria-label="Ferramentas"><Settings2 size={14} /> Opções</summary>
+          <summary className="btn" aria-label="Ferramentas">
+            <Settings2 size={14} /> Opções
+          </summary>
           <div className="tools-menu-content">
+            <div className="tools-menu-section">
+              <label className="tools-menu-label" htmlFor="midi-input-select">
+                Controlador MIDI
+              </label>
+              <select
+                id="midi-input-select"
+                aria-label="MIDI Input"
+                className="studio-select studio-select-sm tools-menu-select"
+                value={selectedMidiPort}
+                onChange={(e) => onMidiConnect(e.target.value)}
+              >
+                <option value="">-- MIDI In --</option>
+                {midiPorts.map((p) => (
+                  <option key={p.index} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="tools-menu-divider" />
             <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
             <button type="button" className="btn" disabled={!velocitySettingsReady} onClick={onVelocitySettings}>Curva de velocidade</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
@@ -360,11 +441,6 @@ export function ArrangerTopbar({
           <span className="latency-readout" title={`Duração do callback observado: ${telemetry?.buffer_size ?? 0} frames ÷ ${telemetry?.sample_rate ?? 0} Hz × 1000. Não mede latência total tecla → som. Detalhes em Opções → Logs.`}>
             {telemetry?.audio_active && telemetry.buffer_size > 0 && telemetry.sample_rate > 0 ? `${(telemetry.buffer_size / telemetry.sample_rate * 1000).toFixed(1)} ms` : "— ms"}
           </span>
-        </div>
-
-        <div className="meter-pill voices-pill">
-          <Activity size={13} color="#48b8d0" />
-          <span>{telemetry?.active_voices ?? 0} voices</span>
         </div>
       </div>
     </header>

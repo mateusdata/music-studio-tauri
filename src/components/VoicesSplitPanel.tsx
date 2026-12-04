@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { FolderOpen, Music2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, FolderOpen, Music2 } from "lucide-react";
 import { SearchableSelect } from "./SearchableSelect";
 import type { MusicPackageSummary } from "../types/engine";
 
@@ -43,6 +43,8 @@ export function VoicesSplitPanel({
   sustainOn = false,
   onToggleSustain,
 }: VoicesSplitPanelProps) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   const playableInstrumentOptions = useMemo(
     () =>
       arranger.instruments
@@ -63,7 +65,10 @@ export function VoicesSplitPanel({
   return (
     <section className="panel-card arranger-voices-card">
       <div className="panel-title">
-        <span>Timbres, Split Divider &amp; Chord Scan</span>
+        <span className="panel-title-with-icon">
+          <Music2 size={14} />
+          <span>Timbre (Upper 1)</span>
+        </span>
         <div className="panel-title-actions">
           <button
             type="button"
@@ -74,12 +79,22 @@ export function VoicesSplitPanel({
           >
             <FolderOpen size={12} /> + .Instrument
           </button>
-          <Music2 size={14} />
+          <button
+            type="button"
+            className="btn btn-xs"
+            aria-expanded={showAdvanced}
+            aria-label="Camadas e Split"
+            onClick={() => setShowAdvanced((prev) => !prev)}
+            title="Mostrar ou ocultar Upper 2, Lower, Split Divider, Chord Scan e Transpose"
+          >
+            <span>Camadas &amp; Split</span>
+            {showAdvanced ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
         </div>
       </div>
 
-      <div className="voice-slots-grid">
-        <div className="voice-slot-box">
+      <div className="voice-slots-grid voice-slots-primary">
+        <div className="voice-slot-box voice-slot-box-primary">
           <span className="voice-tag voice-tag-u1">UPPER 1 (Solo)</span>
           <SearchableSelect
             ariaLabel="Upper 1 Instrument"
@@ -89,158 +104,164 @@ export function VoicesSplitPanel({
             options={playableInstrumentOptions}
           />
         </div>
-
-        <div className="voice-slot-box">
-          <span className="voice-tag voice-tag-u2">UPPER 2 (Camada)</span>
-          <SearchableSelect
-            ariaLabel="Upper 2 Instrument"
-            value={arranger.upper2_instrument !== null ? String(arranger.upper2_instrument) : ""}
-            onChange={(val) => onVoiceChange("upper2", val === "" ? null : Number(val))}
-            searchPlaceholder="Buscar timbre Upper 2..."
-            options={optionalVoiceOptions}
-          />
-        </div>
-
-        <div className="voice-slot-box">
-          <span className="voice-tag voice-tag-low">LOWER (Esq.)</span>
-          <SearchableSelect
-            ariaLabel="Lower Instrument"
-            value={arranger.lower_instrument !== null ? String(arranger.lower_instrument) : ""}
-            onChange={(val) => onVoiceChange("lower", val === "" ? null : Number(val))}
-            searchPlaceholder="Mudo = Só Acorde"
-            options={optionalVoiceOptions}
-          />
-        </div>
       </div>
 
-      <div className="hardware-toggle-row" role="group" aria-label="Split and Chord Scan Controls">
-        <button
-          type="button"
-          aria-pressed={arranger.split_enabled}
-          className={`btn btn-compact btn-split-divider ${
-            arranger.split_enabled ? "active" : ""
-          }`}
-          onClick={() => onVoiceChange("split", null, null, !arranger.split_enabled)}
-        >
-          <span className={`led-dot ${arranger.split_enabled ? "led-red" : ""}`} />
-          SPLIT DIVIDER
-        </button>
+      {showAdvanced && (
+        <div className="voices-advanced-drawer">
+          <div className="voice-slots-grid">
+            <div className="voice-slot-box">
+              <span className="voice-tag voice-tag-u2">UPPER 2 (Camada)</span>
+              <SearchableSelect
+                ariaLabel="Upper 2 Instrument"
+                value={arranger.upper2_instrument !== null ? String(arranger.upper2_instrument) : ""}
+                onChange={(val) => onVoiceChange("upper2", val === "" ? null : Number(val))}
+                searchPlaceholder="Buscar timbre Upper 2..."
+                options={optionalVoiceOptions}
+              />
+            </div>
 
-        <button
-          type="button"
-          aria-pressed={arranger.chord_scan_lower}
-          className={`btn btn-compact ${arranger.chord_scan_lower ? "btn-flag-on" : ""}`}
-          onClick={() =>
-            onVoiceChange("split", null, null, null, !arranger.chord_scan_lower)
-          }
-        >
-          CHORD LOWER
-        </button>
+            <div className="voice-slot-box">
+              <span className="voice-tag voice-tag-low">LOWER (Esq.)</span>
+              <SearchableSelect
+                ariaLabel="Lower Instrument"
+                value={arranger.lower_instrument !== null ? String(arranger.lower_instrument) : ""}
+                onChange={(val) => onVoiceChange("lower", val === "" ? null : Number(val))}
+                searchPlaceholder="Mudo = Só Acorde"
+                options={optionalVoiceOptions}
+              />
+            </div>
+          </div>
 
-        <button
-          type="button"
-          aria-pressed={arranger.chord_scan_upper}
-          className={`btn btn-compact ${arranger.chord_scan_upper ? "btn-flag-on" : ""}`}
-          onClick={() =>
-            onVoiceChange("split", null, null, null, null, !arranger.chord_scan_upper)
-          }
-        >
-          SCAN UP
-        </button>
+          <div className="hardware-toggle-row" role="group" aria-label="Split and Chord Scan Controls">
+            <button
+              type="button"
+              aria-pressed={arranger.split_enabled}
+              className={`btn btn-compact btn-split-divider ${
+                arranger.split_enabled ? "active" : ""
+              }`}
+              onClick={() => onVoiceChange("split", null, null, !arranger.split_enabled)}
+            >
+              <span className={`led-dot ${arranger.split_enabled ? "led-red" : ""}`} />
+              SPLIT DIVIDER
+            </button>
 
-        <button
-          type="button"
-          aria-pressed={sustainOn}
-          className={`btn btn-compact pedal-btn ${sustainOn ? "active" : ""}`}
-          onClick={onToggleSustain}
-          title="Pedal Sustain (Damper): mantém as notas soando após soltar as teclas"
-        >
-          Sustain (Damper)
-        </button>
-      </div>
+            <button
+              type="button"
+              aria-pressed={arranger.chord_scan_lower}
+              className={`btn btn-compact ${arranger.chord_scan_lower ? "btn-flag-on" : ""}`}
+              onClick={() =>
+                onVoiceChange("split", null, null, null, !arranger.chord_scan_lower)
+              }
+            >
+              CHORD LOWER
+            </button>
 
-      <div className="split-pitch-row">
-        <select
-          aria-label="Split Point"
-          className="studio-select studio-select-sm"
-          disabled={!arranger.split_enabled}
-          value={String(arranger.split_key)}
-          onChange={(e) => onVoiceChange("split", null, Number(e.target.value), null)}
-        >
-          {SPLIT_POINTS.map((sp) => (
-            <option key={sp.value} value={sp.value}>
-              Corte: {sp.label}
-            </option>
-          ))}
-        </select>
+            <button
+              type="button"
+              aria-pressed={arranger.chord_scan_upper}
+              className={`btn btn-compact ${arranger.chord_scan_upper ? "btn-flag-on" : ""}`}
+              onClick={() =>
+                onVoiceChange("split", null, null, null, null, !arranger.chord_scan_upper)
+              }
+            >
+              SCAN UP
+            </button>
 
-        <select
-          aria-label="Tipo de Acorde"
-          className="studio-select studio-select-sm"
-          value={arranger.chord_mode ?? "fingered_3_7"}
-          onChange={(e) =>
-            onVoiceChange("split", null, null, null, null, null, null, null, e.target.value)
-          }
-          title="Define se acordes exigem 3 a 7 teclas (7ª, 9ª, 7/9...) ou aceitam 1 tecla"
-        >
-          <option value="fingered_3_7">Tipo de Acorde: 3 a 7 Teclas (Padrão)</option>
-          <option value="single_finger">Tipo de Acorde: 1 Tecla (Automático)</option>
-        </select>
+            <button
+              type="button"
+              aria-pressed={sustainOn}
+              className={`btn btn-compact pedal-btn ${sustainOn ? "active" : ""}`}
+              onClick={onToggleSustain}
+              title="Pedal Sustain (Damper): mantém as notas soando após soltar as teclas"
+            >
+              Sustain (Damper)
+            </button>
+          </div>
 
-        <div className="pitch-stepper-group">
-          <span className="pitch-tag">Oitava Upper</span>
-          <button
-            type="button"
-            className="btn btn-xs"
-            aria-label="Upper Octave Down"
-            onClick={() =>
-              onVoiceChange("split", null, null, null, null, null, arranger.upper_octave - 1)
-            }
-          >
-            -
-          </button>
-          <strong className="pitch-val">
-            {arranger.upper_octave > 0 ? `+${arranger.upper_octave}` : arranger.upper_octave}
-          </strong>
-          <button
-            type="button"
-            className="btn btn-xs"
-            aria-label="Upper Octave Up"
-            onClick={() =>
-              onVoiceChange("split", null, null, null, null, null, arranger.upper_octave + 1)
-            }
-          >
-            +
-          </button>
+          <div className="split-pitch-row">
+            <select
+              aria-label="Split Point"
+              className="studio-select studio-select-sm"
+              disabled={!arranger.split_enabled}
+              value={String(arranger.split_key)}
+              onChange={(e) => onVoiceChange("split", null, Number(e.target.value), null)}
+            >
+              {SPLIT_POINTS.map((sp) => (
+                <option key={sp.value} value={sp.value}>
+                  Corte: {sp.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Tipo de Acorde"
+              className="studio-select studio-select-sm"
+              value={arranger.chord_mode ?? "fingered_3_7"}
+              onChange={(e) =>
+                onVoiceChange("split", null, null, null, null, null, null, null, e.target.value)
+              }
+              title="Define se acordes exigem 3 a 7 teclas (7ª, 9ª, 7/9...) ou aceitam 1 tecla"
+            >
+              <option value="fingered_3_7">Tipo de Acorde: 3 a 7 Teclas (Padrão)</option>
+              <option value="single_finger">Tipo de Acorde: 1 Tecla (Automático)</option>
+            </select>
+
+            <div className="pitch-stepper-group">
+              <span className="pitch-tag">Oitava Upper</span>
+              <button
+                type="button"
+                className="btn btn-xs"
+                aria-label="Upper Octave Down"
+                onClick={() =>
+                  onVoiceChange("split", null, null, null, null, null, arranger.upper_octave - 1)
+                }
+              >
+                -
+              </button>
+              <strong className="pitch-val">
+                {arranger.upper_octave > 0 ? `+${arranger.upper_octave}` : arranger.upper_octave}
+              </strong>
+              <button
+                type="button"
+                className="btn btn-xs"
+                aria-label="Upper Octave Up"
+                onClick={() =>
+                  onVoiceChange("split", null, null, null, null, null, arranger.upper_octave + 1)
+                }
+              >
+                +
+              </button>
+            </div>
+
+            <div className="pitch-stepper-group">
+              <span className="pitch-tag">Transpose</span>
+              <button
+                type="button"
+                className="btn btn-xs"
+                aria-label="Transpose Down"
+                onClick={() =>
+                  onVoiceChange("split", null, null, null, null, null, null, arranger.transpose - 1)
+                }
+              >
+                -
+              </button>
+              <strong className="pitch-val">
+                {arranger.transpose > 0 ? `+${arranger.transpose}` : arranger.transpose}
+              </strong>
+              <button
+                type="button"
+                className="btn btn-xs"
+                aria-label="Transpose Up"
+                onClick={() =>
+                  onVoiceChange("split", null, null, null, null, null, null, arranger.transpose + 1)
+                }
+              >
+                +
+              </button>
+            </div>
+          </div>
         </div>
-
-        <div className="pitch-stepper-group">
-          <span className="pitch-tag">Transpose</span>
-          <button
-            type="button"
-            className="btn btn-xs"
-            aria-label="Transpose Down"
-            onClick={() =>
-              onVoiceChange("split", null, null, null, null, null, null, arranger.transpose - 1)
-            }
-          >
-            -
-          </button>
-          <strong className="pitch-val">
-            {arranger.transpose > 0 ? `+${arranger.transpose}` : arranger.transpose}
-          </strong>
-          <button
-            type="button"
-            className="btn btn-xs"
-            aria-label="Transpose Up"
-            onClick={() =>
-              onVoiceChange("split", null, null, null, null, null, null, arranger.transpose + 1)
-            }
-          >
-            +
-          </button>
-        </div>
-      </div>
+      )}
     </section>
   );
 }

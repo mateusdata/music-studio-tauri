@@ -511,6 +511,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
       expect(sectionSpy).toHaveBeenCalledWith("Variation 2", false);
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Camadas e Split" }));
     fireEvent.click(screen.getByRole("button", { name: "SCAN UP" }));
     await waitFor(() => {
       expect(voiceSpy).toHaveBeenCalledWith("split", null, null, null, null, true, null, null);
@@ -708,6 +709,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
     render(<App />);
     expect(await screen.findByText("Visor do Arranjador")).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Alternar Mixer de Trilhas e SoundFont" }));
     const drumSelect = screen.getByLabelText("Drum Instrument");
     fireEvent.change(drumSelect, { target: { value: "2" } });
     await waitFor(() => {
@@ -733,6 +735,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
       "true",
     );
     expect(screen.getByLabelText("Upper 1 Instrument Trigger")).toHaveTextContent("Tenor Sax SF2");
+    fireEvent.click(screen.getByRole("button", { name: "Camadas e Split" }));
     expect(screen.getByLabelText("Upper 2 Instrument Trigger")).toHaveTextContent("Strings (Stereo)");
   });
 
@@ -788,12 +791,13 @@ describe("Music Studio Tauri Arranger App UI", () => {
     const musicPill = within(filterGroup).getByRole("button", { name: ".Music" });
     const styPill = within(filterGroup).getByRole("button", { name: ".STY" });
 
-    expect(allPill).toHaveAttribute("aria-pressed", "true");
+    expect(musicPill).toHaveAttribute("aria-pressed", "true");
+    expect(allPill).toHaveAttribute("aria-pressed", "false");
 
     // Filter to .STY only
     fireEvent.click(styPill);
     expect(styPill).toHaveAttribute("aria-pressed", "true");
-    expect(allPill).toHaveAttribute("aria-pressed", "false");
+    expect(musicPill).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(screen.getByLabelText("Music Package Selector Trigger"));
     const styPopover = screen.getByTestId("music-package-selector-popover");
@@ -832,6 +836,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
       expect(screen.getByRole("button", { name: `OTS ${slot}` })).toBeDisabled();
     }
 
+    fireEvent.click(screen.getByRole("button", { name: "Alternar Mixer de Trilhas e SoundFont" }));
     const bassSelect = screen.getByLabelText("Bass Instrument");
     fireEvent.change(bassSelect, { target: { value: "3" } });
     expect(bassSelect).toHaveValue("3");
@@ -989,6 +994,7 @@ describe("Startup, audio negotiation, and maintenance", () => {
     expect(within(footer).queryByText(/Carregado/)).not.toBeInTheDocument();
     expect(within(footer).queryByRole("button", { name: "Sustain (Damper)" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Teclado PC: Z–M/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Camadas e Split" }));
     const splitControls = screen.getByRole("group", { name: "Split and Chord Scan Controls" });
     expect(within(splitControls).getByRole("button", { name: "Sustain (Damper)" })).toBeInTheDocument();
     const start = screen.getByRole("button", { name: "START RITMO" });
