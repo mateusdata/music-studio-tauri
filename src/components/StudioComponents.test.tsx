@@ -1030,3 +1030,64 @@ describe("Studio UI components", () => {
     expect(screen.queryByRole("dialog", { name: "Instrument Packs Browser" })).not.toBeInTheDocument();
   });
 });
+
+describe("Arranger F1-F12 keyboard shortcuts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("maps F1 to Start/Stop, F2-F4 to Intro 1-3, F5-F8 to Variation 1-4, F9-F12 to Fill 1-4, and Ctrl+F9-F12 to Break/Ending in both modes", async () => {
+    vi.spyOn(engineClient, "isTauri").mockReturnValue(false);
+    render(<App />);
+
+    // Shortcut hints rendered on buttons
+    expect(screen.getByRole("button", { name: "START RITMO" })).toHaveAttribute("aria-keyshortcuts", "F1");
+    expect(screen.getByRole("button", { name: "Intro 1" })).toHaveAttribute("aria-keyshortcuts", "F2");
+    expect(screen.getByRole("button", { name: "Variation 1" })).toHaveAttribute("aria-keyshortcuts", "F5");
+    expect(screen.getByRole("button", { name: "Fill 4" })).toHaveAttribute("aria-keyshortcuts", "F12");
+
+    // F1 toggles rhythm start / stop
+    fireEvent.keyDown(window, { key: "F1" });
+    expect(screen.getByRole("button", { name: "STOP RITMO" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F1" });
+    expect(screen.getByRole("button", { name: "START RITMO" })).toBeInTheDocument();
+
+    // F2-F4 -> Intro 1-3, F5-F8 -> Variation 1-4, F9-F12 -> Fill 1-4
+    const keyCases: [string, string][] = [
+      ["F2", "Intro 1"],
+      ["F3", "Intro 2"],
+      ["F4", "Intro 3"],
+      ["F5", "Variation 1"],
+      ["F6", "Variation 2"],
+      ["F7", "Variation 3"],
+      ["F8", "Variation 4"],
+      ["F9", "Fill 1"],
+      ["F10", "Fill 2"],
+      ["F11", "Fill 3"],
+      ["F12", "Fill 4"],
+    ];
+
+    for (const [key, section] of keyCases) {
+      fireEvent.keyDown(window, { key });
+      const btn = screen.getByRole("button", { name: section });
+      expect(btn).toHaveClass("active");
+    }
+
+    // Ctrl+F10 -> Ending 1, Ctrl+F11 -> Ending 2 (present in preview style)
+    fireEvent.keyDown(window, { key: "F10", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Ending 1" })).toHaveClass("active");
+
+    // Missing section (Break is not in preview style) should not activate
+    fireEvent.keyDown(window, { key: "F9", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Ending 1" })).toHaveClass("active");
+
+    // Works identically in Modo Kontakt
+    fireEvent.click(screen.getByRole("button", { name: "Modo Kontakt" }));
+    fireEvent.keyDown(window, { key: "F1" });
+    expect(screen.getByRole("button", { name: "STOP RITMO" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F2" });
+    expect(screen.getByRole("button", { name: "Intro 1" })).toHaveClass("active");
+    fireEvent.keyDown(window, { key: "F6" });
+    expect(screen.getByRole("button", { name: "Variation 2" })).toHaveClass("active");
+  });
+});

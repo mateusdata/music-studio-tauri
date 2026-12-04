@@ -178,6 +178,16 @@ pub struct RhythmNoteEvent {
     pub duration_ticks: u32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct MusicChordRule {
+    mode: u8,
+    solo: bool,
+    source_root: u8,
+    source_type: u8,
+    note_low: u8,
+    note_high: u8,
+}
+
 #[derive(Debug, Clone)]
 pub struct RhythmTrack {
     pub track_type: String,
@@ -190,6 +200,7 @@ pub struct RhythmTrack {
     pub octave_shift: i32,
     pub is_drum: bool,
     pub casm_rule: Option<crate::yamaha_sty::CasmRule>,
+    pub music_chord: Option<MusicChordRule>,
     pub events: Vec<RhythmNoteEvent>,
 }
 
@@ -267,6 +278,12 @@ fn version_is_below_1_3(version: &str) -> bool {
     major == 1 && minor < 3
 }
 
+fn music_version_at_least(version: &str, required: (u32, u32, u32)) -> bool {
+    let version = version.split('\r').find(|part| part.starts_with("1.")).unwrap_or(version);
+    let parts: Vec<u32> = version.split('.').filter_map(|part| part.parse().ok()).collect();
+    parts.len() >= 3 && (parts[0], parts[1], parts[2]) >= required
+}
+
 fn convert_stored_bpm(raw: u32, is_v12: bool) -> Option<f32> {
     if raw == 0 {
         return None;
@@ -299,14 +316,14 @@ fn track_name_to_slot(name: &str) -> Option<usize> {
 
 fn track_channel_to_slot(channel: u8) -> Option<usize> {
     match channel {
-        9 => Some(0),  // Drum
-        10 => Some(1), // Percussion
-        8 => Some(2),  // Bass
-        11 => Some(3), // Acc. 1
-        12 => Some(4), // Acc. 2
-        13 => Some(5), // Acc. 3
-        14 => Some(6), // Acc. 4
-        15 => Some(7), // Acc. 5
+        9 => Some(0),       // Drum (Percussion also uses channel 9; its name takes precedence)
+        8 | 2 => Some(2),   // Bass
+        11 | 3 => Some(3),  // Acc. 1
+        12 | 4 => Some(4),  // Acc. 2
+        13 | 5 => Some(5),  // Acc. 3
+        14 | 6 => Some(6),  // Acc. 4
+        15 | 7 => Some(7),  // Acc. 5
+        10 => Some(1),      // Percussion in older files
         _ => None,
     }
 }
@@ -902,6 +919,8 @@ struct TailNode {
     jump_to: i32,
     bpm: Option<f32>,
     vkey: u32,
+    source_chord_type: u8,
+    source_chord_root: u8,
 }
 
 fn canonical_section_name(raw: &str, section_code: u8) -> (String, bool) {
@@ -1167,6 +1186,8 @@ fn parse_tail_tree(data: &[u8], is_v12: bool) -> (usize, Vec<TailNode>) {
             jump_to,
             bpm,
             vkey,
+            source_chord_type: data[cur + 60],
+            source_chord_root: data[cur + 61],
         })
     };
 
@@ -1220,23 +1241,35 @@ fn extract_track_events(
     let mut events = Vec::new();
     for e in 0..evc {
         let eo = arr_start + e * 24;
-        let etype = (read_u32_le(data, eo).unwrap_or(0) & 0xff) as u8;
+        let etype = (read_u32_le(data, eo).unwrap_or(0) & 0xffff) as u16;
+        if etype != 2 { continue; }
         let note = read_i32_le(data, eo + 8).unwrap_or(-1);
         let vel = read_i32_le(data, eo + 12).unwrap_or(100);
         let tick = read_i32_le(data, eo + 16).unwrap_or(-1);
-        let dur = read_i32_le(data, eo + 20).unwrap_or(120);
-        if etype == 2 && (0..=127).contains(&note) && (0..=2_000_000).contains(&tick) && (dur > 0 || is_drum) {
-            events.push(RhythmNoteEvent {
-                midi_note: note as u8,
-                velocity: vel.clamp(1, 127) as u8,
-                start_tick: tick as u32,
-                duration_ticks: dur.max(30) as u32,
-            });
-        }
+        let dur = read_i32_le(data, eo + 20).unwrap_or(0);
+        if !(0..=127).contains(&note) || !(0..=2_000_000).contains(&tick) || vel <= 0 { continue; }
+        // Live-recorded events can carry a zero duration and a separate NoteOff.
+        // Match the first later NoteOff on the same MIDI channel and key.
+        let duration = if dur > 0 { dur } else {
+            let channel = read_i32_le(data, eo + 4);
+            (e + 1..evc).find_map(|j| {
+                let off = arr_start + j * 24;
+                if read_u32_le(data, off).unwrap_or(0) & 0xffff == 1
+                    && read_i32_le(data, off + 4) == channel
+                    && read_i32_le(data, off + 8) == Some(note) {
+                    read_i32_le(data, off + 16).filter(|&end| end > tick).map(|end| end - tick)
+                } else { None }
+            }).unwrap_or(if is_drum { 30 } else { 0 })
+        };
+        if duration <= 0 { continue; }
+        events.push(RhythmNoteEvent {
+            midi_note: note as u8,
+            velocity: ((vel.clamp(1, 100) * 127 + 50) / 100).clamp(1, 127) as u8,
+            start_tick: tick as u32,
+            duration_ticks: duration as u32,
+        });
     }
-    if events.is_empty() {
-        return None;
-    }
+    if events.is_empty() { return None; }
     events.sort_by_key(|ev| ev.start_tick);
     Some(events)
 }
@@ -1247,6 +1280,7 @@ fn parse_rhythm_tracks(
     mixer_idx: usize,
     tail_start: usize,
     instruments: &[LoadedInstrument],
+    version: &str,
 ) -> HashMap<u32, Vec<RhythmTrack>> {
     let mut by_section: HashMap<u32, Vec<RhythmTrack>> = HashMap::new();
     let mut track_scan_start = mixer_idx + 1;
@@ -1288,7 +1322,8 @@ fn parse_rhythm_tracks(
         let Some(sec_id) = read_u32_le(data, hdr_end) else {
             continue;
         };
-        if data.get(hdr_end + 4).copied().unwrap_or(1) == 0 {
+        // +4 is HoldSound, not an enabled flag. +18 is the track's Mute flag.
+        if data.get(hdr_end + 18).copied().unwrap_or(0) != 0 {
             continue;
         }
         let inst_idx = read_u32_le(data, hdr_end + 12).unwrap_or(0) as usize;
@@ -1365,6 +1400,14 @@ fn parse_rhythm_tracks(
             octave_shift,
             is_drum,
             casm_rule: None,
+            music_chord: Some(MusicChordRule {
+                mode: data.get(hdr_end + 5).copied().unwrap_or(0),
+                solo: data.get(hdr_end + 17).copied().unwrap_or(0) != 0,
+                source_root: data.get(hdr_end + 24).copied().unwrap_or(0),
+                source_type: data.get(hdr_end + 25).copied().unwrap_or(0),
+                note_low: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 26] } else { 0 },
+                note_high: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 27] } else { 127 },
+            }),
             events,
         });
     }
@@ -1472,7 +1515,7 @@ fn parse_music_file_internal(
         ));
     }
 
-    let tracks_by_section = parse_rhythm_tracks(&data, &headers, mixer_idx, tail_start, &instruments);
+    let tracks_by_section = parse_rhythm_tracks(&data, &headers, mixer_idx, tail_start, &instruments, &version);
 
     let default_bpm = sample_pool.header_bpm.unwrap_or_else(|| {
         read_u32_le(&data, 0x44)
@@ -1495,6 +1538,19 @@ fn parse_music_file_internal(
             if tracks_raw.is_empty() {
                 continue;
             }
+            let mut tracks_raw = tracks_raw.clone();
+            if !music_version_at_least(&version, (1, 4, 8)) {
+                for track in &mut tracks_raw {
+                    if let Some(rule) = track.music_chord.as_mut() {
+                        rule.source_root = node.source_chord_root;
+                        rule.source_type = node.source_chord_type;
+                    }
+                }
+            }
+            if tracks_raw.iter().any(|track| track.music_chord.is_some_and(|rule| rule.solo)) {
+                tracks_raw.retain(|track| track.music_chord.is_some_and(|rule| rule.solo));
+            }
+            if tracks_raw.is_empty() { continue; }
             let parent_style = node_by_id.get(&node.parent_id).copied();
             let style_id = parent_style.map(|p| p.id).unwrap_or(0);
             let style_order = parent_style.map(|p| p.order).unwrap_or(0);
@@ -2171,6 +2227,7 @@ pub fn build_sty_package(
                             octave_shift: 0,
                             is_drum: effective_is_drum,
                             casm_rule: tr.casm_rule.clone(),
+                            music_chord: None,
                             events,
                         }
                     })
@@ -2724,6 +2781,86 @@ fn clean_soft_limit(x: f32) -> f32 {
     }
 }
 
+// Chord intervals and ordering extracted via REA from MusicStudio-win64.exe.
+const MUSIC_CHORD_INTERVALS: [[i8; 12]; 37] = [
+    [0, 4, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Major
+    [0, 3, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Minor
+    [0, 3, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Diminished
+    [0, 4, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Augmented
+    [0, 5, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Suspended 4
+    [0, 2, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Suspended 2
+    [0, 3, 6, 9, -1, -1, -1, -1, -1, -1, -1, -1], // Diminished 7
+    [0, 4, 7, 10, -1, -1, -1, -1, -1, -1, -1, -1], // Dominant 7
+    [0, 4, 7, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Major 7
+    [0, 3, 7, 10, -1, -1, -1, -1, -1, -1, -1, -1], // Minor 7
+    [0, 5, 7, 10, -1, -1, -1, -1, -1, -1, -1, -1], // Dominant 7 sus4
+    [0, 5, 7, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Major 7 sus4
+    [0, 4, 7, 9, -1, -1, -1, -1, -1, -1, -1, -1], // Major 6
+    [0, 3, 7, 9, -1, -1, -1, -1, -1, -1, -1, -1], // Minor 6
+    [0, 4, 8, 10, -1, -1, -1, -1, -1, -1, -1, -1], // 7#5
+    [0, 4, 6, 10, -1, -1, -1, -1, -1, -1, -1, -1], // 7b5
+    [0, 4, 6, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Major 7 b5
+    [0, 3, 7, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Minor Maj7
+    [0, 3, 6, 10, -1, -1, -1, -1, -1, -1, -1, -1], // Half Diminished
+    [0, 3, 6, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Diminished Maj7
+    [0, 4, 8, 11, -1, -1, -1, -1, -1, -1, -1, -1], // Augmented Maj7
+    [0, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Maj no3
+    [0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Maj no3 no5
+    [0, 4, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1], // Maj b5
+    [0, 4, 7, 10, 2, -1, -1, -1, -1, -1, -1, -1], // 9th
+    [0, 4, 7, 11, 2, -1, -1, -1, -1, -1, -1, -1], // Major 9
+    [0, 3, 7, 10, 2, -1, -1, -1, -1, -1, -1, -1], // Minor 9
+    [0, 4, 8, 10, 2, -1, -1, -1, -1, -1, -1, -1], // 9#5
+    [0, 4, 6, 10, 2, -1, -1, -1, -1, -1, -1, -1], // 9b5
+    [0, 4, 7, 10, 1, -1, -1, -1, -1, -1, -1, -1], // 7b9 alt
+    [0, 4, 7, 10, 3, -1, -1, -1, -1, -1, -1, -1], // Aug 9
+    [0, 4, 7, 9, 2, -1, -1, -1, -1, -1, -1, -1], // 9/6
+    [0, 4, 7, 10, 2, 5, -1, -1, -1, -1, -1, -1], // 8th
+    [0, 4, 7, 10, 2, 6, -1, -1, -1, -1, -1, -1], // Aug 11
+    [0, 4, 7, 10, 2, 5, 9, -1, -1, -1, -1, -1], // 13th
+    [0, 4, 7, 10, 1, 5, 9, -1, -1, -1, -1, -1], // 13b9
+    [0, 4, 6, 10, 1, 5, 9, -1, -1, -1, -1, -1], // 13b9b5
+];
+
+fn music_chord_type(quality: ChordQuality) -> usize {
+    match quality {
+        ChordQuality::Major => 0, ChordQuality::Minor => 1,
+        ChordQuality::Dim => 2, ChordQuality::Aug => 3,
+        ChordQuality::Sus4 => 4, ChordQuality::Sus2 => 5,
+        ChordQuality::Dim7 => 6, ChordQuality::Dom7 => 7,
+        ChordQuality::Maj7 => 8, ChordQuality::Min7 => 9,
+        ChordQuality::Dom7Sus4 => 10, ChordQuality::Six => 12,
+        ChordQuality::Min6 => 13, ChordQuality::MinMaj7 => 17,
+        ChordQuality::Min7b5 => 18, ChordQuality::Dom9 => 24,
+        ChordQuality::Maj9 => 25, ChordQuality::Min9 => 26,
+        ChordQuality::SixNine => 31, ChordQuality::Dom11 | ChordQuality::Min11 => 32,
+        ChordQuality::Dom13 | ChordQuality::Maj13 | ChordQuality::Min13 => 34,
+        ChordQuality::Add9 => 25, ChordQuality::MinAdd9 => 26,
+    }
+}
+
+fn transpose_music_track_note(note: u8, target_root: u8, target_quality: ChordQuality, rule: MusicChordRule) -> u8 {
+    if rule.mode == 5 { return note; }
+    let source_root = (rule.source_root % 12) as i16;
+    let target_root = (target_root % 12) as i16;
+    let interval = (note as i16 - source_root).rem_euclid(12) as i8;
+    let mut result = note as i16 - source_root + target_root;
+    if rule.mode != 6 {
+        let src = MUSIC_CHORD_INTERVALS.get(rule.source_type as usize).unwrap_or(&MUSIC_CHORD_INTERVALS[0]);
+        let dst = &MUSIC_CHORD_INTERVALS[music_chord_type(target_quality)];
+        if let Some(position) = src.iter().position(|&iv| iv == interval) {
+            if dst[position] >= 0 { result += (dst[position] - interval) as i16; }
+        }
+    }
+    let low = rule.note_low as i16;
+    let high = rule.note_high.max(rule.note_low) as i16;
+    while result < low && result < 116 { result += 12; }
+    while result > high && result - 12 >= low { result -= 12; }
+    while result < 21 { result += 12; }
+    while result > 108 { result -= 12; }
+    result.clamp(0, 127) as u8
+}
+
 fn transpose_note_for_chord(
     note: u8,
     detected_chord_root: u8,
@@ -3080,8 +3217,14 @@ fn collect_section_events(
                         None => continue,
                     }
                 }
-            } else if effective_is_drum || slot <= 1 {
+            } else if effective_is_drum || slot <= 1 || track.music_chord.is_some_and(|rule| rule.mode == 1) {
                 ev.midi_note
+            } else if let Some(rule) = track.music_chord {
+                let shifted = (ev.midi_note as i16
+                    + track.key_move as i16
+                    + (track.octave_shift * 12) as i16)
+                    .clamp(0, 127) as u8;
+                transpose_music_track_note(shifted, detected_chord_root, detected_chord_quality, rule)
             } else {
                 let shifted = (ev.midi_note as i16
                     + track.key_move as i16
@@ -4329,16 +4472,16 @@ impl MusicStudioArrangerEngine {
                 self.current_tick = if wrapped { wrap_tick } else { next_tick };
             }
 
-            let kontakt_timing = self.package.as_ref()
-                .is_some_and(|pkg| pkg.source_format == "kontakt");
+            let sample_accurate_timing = self.package.as_ref()
+                .is_some_and(|pkg| pkg.source_format == "kontakt" || pkg.source_format == "music");
             let mut rendered_frames = 0;
-            if kontakt_timing {
+            if sample_accurate_timing {
                 // Track iteration order is not time order. Rendering up to each
                 // onset also makes choke/retrigger effects happen at that onset.
                 to_trigger.sort_by(|a, b| a.start_tick.total_cmp(&b.start_tick));
             }
             for trig in to_trigger.drain(..) {
-                if kontakt_timing {
+                if sample_accurate_timing {
                     let samples_per_tick = self.sr as f64 * 60.0 / (self.bpm as f64 * 500.0);
                     // Never play before the authored tick. The tiny tolerance
                     // removes accumulated floating-point error at exact frames.
@@ -4364,7 +4507,7 @@ impl MusicStudioArrangerEngine {
                 );
             }
             self.pending_triggers = to_trigger;
-            if kontakt_timing {
+            if sample_accurate_timing {
                 self.render_sampler_voices(
                     &mut out_l[rendered_frames..frames],
                     &mut out_r[rendered_frames..frames],
@@ -4513,6 +4656,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn music_chords_use_authored_source_intervals_and_fixed_tracks() {
+        let mut rule = MusicChordRule {
+            mode: 0, solo: false, source_root: 9, source_type: 1,
+            note_low: 0, note_high: 127,
+        };
+        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Minor, rule), 60);
+        assert_eq!(transpose_music_track_note(60, 9, ChordQuality::Major, rule), 61);
+        rule.mode = 5;
+        assert_eq!(transpose_music_track_note(60, 2, ChordQuality::Major, rule), 60);
+    }
+
+    #[test]
+    fn washington_tm_does_not_load_muted_accompaniment() {
+        let path = Path::new(USER_DOCUMENTS_RHYTHMS_DIR).join("Washington_Brasileiro_TM.Music");
+        if !path.exists() { return; }
+        let pkg = parse_music_file(&path).expect("parse Washington Brasileiro TM");
+        let variation = pkg.styles.iter().flat_map(|s| &s.sections)
+            .find(|sec| sec.name == "Variation 1").expect("Variation 1");
+        assert!(!variation.tracks.iter().any(|track| track.track_type == "Acc. 2" || track.track_type == "Acc. 3" || track.track_type == "Acc. 4"));
+        assert!(variation.tracks.iter().any(|track| track.track_type == "Drum"));
+    }
+
+    #[test]
+    fn note_off_restores_zero_duration_note() {
+        let mut bytes = vec![0_u8; 4 + 2 * 24];
+        bytes[..4].copy_from_slice(&2_u32.to_le_bytes());
+        bytes[4..6].copy_from_slice(&2_u16.to_le_bytes());
+        bytes[12..16].copy_from_slice(&60_i32.to_le_bytes());
+        bytes[16..20].copy_from_slice(&80_i32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&100_i32.to_le_bytes());
+        bytes[28..30].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[36..40].copy_from_slice(&60_i32.to_le_bytes());
+        bytes[44..48].copy_from_slice(&225_i32.to_le_bytes());
+        let events = extract_track_events(&bytes, 0, bytes.len(), 0, false, true).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].duration_ticks, 125);
+        assert_eq!(events[0].velocity, 102); // 80% of MIDI's 127
+    }
+
+    #[test]
     fn fingered_chords_all_roots_inversions_and_open_voicings() {
         let cases: &[(ChordQuality, &[u8])] = &[
             (ChordQuality::Major, &[0, 4, 7]),
@@ -4583,7 +4766,7 @@ mod tests {
         let track = RhythmTrack {
             track_type: "Acc1".into(), track_slot: 3, instrument_index: 0,
             volume: 1.0, pan: 0, fine_tune: 0, key_move: 0, octave_shift: 0,
-            is_drum: false, casm_rule: None,
+            is_drum: false, casm_rule: None, music_chord: None,
             events: vec![RhythmNoteEvent { midi_note: 60, velocity: 90, start_tick: 0, duration_ticks: 200 }],
         };
         let section = |id, name: &str, length, looped| RhythmSection {
@@ -5257,6 +5440,7 @@ mod tests {
                         octave_shift: 0,
                         is_drum: true,
                         casm_rule: None,
+                        music_chord: None,
                         events: vec![RhythmNoteEvent {
                             midi_note: 36,
                             velocity: 100,
@@ -6218,6 +6402,7 @@ mod tests {
                     octave_shift: 1,
                     is_drum: false,
                     casm_rule: None,
+                    music_chord: None,
                     events: vec![RhythmNoteEvent {
                         midi_note: 36,
                         velocity: 110,
@@ -6236,6 +6421,7 @@ mod tests {
                     octave_shift: -1,
                     is_drum: false,
                     casm_rule: Some(casm_rule),
+                    music_chord: None,
                     events: vec![RhythmNoteEvent {
                         midi_note: 54,
                         velocity: 100,

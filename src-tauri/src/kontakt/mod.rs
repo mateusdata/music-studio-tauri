@@ -1484,6 +1484,7 @@ pub fn build_kontakt_package(
                             octave_shift: 0,
                             is_drum,
                             casm_rule: tr.casm_rule.clone(),
+                            music_chord: None,
                             events,
                         }
                     })

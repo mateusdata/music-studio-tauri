@@ -26,6 +26,45 @@ const SECTION_ROWS: { label: string; items: string[] }[] = [
   { label: "Ending", items: ["Ending 1", "Ending 2", "Ending 3"] },
 ];
 
+const SECTION_SHORTCUT_BY_NAME: Record<string, string> = {
+  "Intro 1": "F2",
+  "Intro 2": "F3",
+  "Intro 3": "F4",
+  "Variation 1": "F5",
+  "Variation 2": "F6",
+  "Variation 3": "F7",
+  "Variation 4": "F8",
+  "Fill 1": "F9",
+  "Fill 2": "F10",
+  "Fill 3": "F11",
+  "Fill 4": "F12",
+  Break: "Ctrl+F9",
+  "Ending 1": "Ctrl+F10",
+  "Ending 2": "Ctrl+F11",
+  "Ending 3": "Ctrl+F12",
+};
+
+const KEY_TO_SECTION: Record<string, string> = {
+  F2: "Intro 1",
+  F3: "Intro 2",
+  F4: "Intro 3",
+  F5: "Variation 1",
+  F6: "Variation 2",
+  F7: "Variation 3",
+  F8: "Variation 4",
+  F9: "Fill 1",
+  F10: "Fill 2",
+  F11: "Fill 3",
+  F12: "Fill 4",
+};
+
+const CTRL_KEY_TO_SECTION: Record<string, string> = {
+  F9: "Break",
+  F10: "Ending 1",
+  F11: "Ending 2",
+  F12: "Ending 3",
+};
+
 function createPreviewArrangerState(): MusicPackageSummary {
   return {
     loaded: true,
@@ -996,6 +1035,49 @@ export function App() {
     [activeStyle],
   );
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.altKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "TEXTAREA" ||
+          target.isContentEditable ||
+          (target.tagName === "INPUT" &&
+            !["button", "checkbox", "radio", "range"].includes(
+              (target as HTMLInputElement).type,
+            )))
+      ) {
+        return;
+      }
+
+      const key = event.key;
+      if (!event.ctrlKey && key === "F1") {
+        event.preventDefault();
+        void handleTogglePlay();
+        return;
+      }
+
+      const targetSection = event.ctrlKey
+        ? CTRL_KEY_TO_SECTION[key]
+        : KEY_TO_SECTION[key];
+      if (!targetSection) {
+        return;
+      }
+
+      event.preventDefault();
+      if (arranger.loaded && !availableSections.has(targetSection)) {
+        return;
+      }
+      void handleSectionClick(targetSection);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [arranger.loaded, availableSections, handleSectionClick, handleTogglePlay]);
+
   return (
     <div className="studio-shell">
       <ArrangerTopbar
@@ -1104,17 +1186,25 @@ export function App() {
                       const exists = availableSections.has(secName);
                       const isActive = arranger.active_section === secName;
                       const isPending = arranger.pending_section === secName;
+                      const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
                       return (
                         <button
                           key={secName}
                           type="button"
                           disabled={!exists && arranger.loaded}
+                          aria-keyshortcuts={shortcut}
+                          title={shortcut ? `${secName} (${shortcut})` : secName}
                           className={`section-btn ${isActive ? "active" : ""} ${
                             isPending ? "pending" : ""
                           }`}
                           onClick={() => handleSectionClick(secName)}
                         >
-                          {secName}
+                          <span>{secName}</span>
+                          {shortcut && (
+                            <kbd className="shortcut-kbd" aria-hidden="true">
+                              {shortcut}
+                            </kbd>
+                          )}
                         </button>
                       );
                     })}

@@ -171,9 +171,14 @@ export function LcdPanel({
             className={`btn btn-start-stop ${arranger.rhythm_playing ? "playing" : ""}`}
             onClick={onTogglePlay}
             aria-pressed={arranger.rhythm_playing}
+            aria-keyshortcuts="F1"
+            title={arranger.rhythm_playing ? "Parar ritmo (F1)" : "Iniciar ritmo (F1)"}
           >
             {arranger.rhythm_playing ? <Square size={14} /> : <Play size={14} />}
             <span>{arranger.rhythm_playing ? "STOP RITMO" : "START RITMO"}</span>
+            <kbd className="shortcut-kbd shortcut-kbd-transport" aria-hidden="true">
+              F1
+            </kbd>
           </button>
           <span className="lcd-label">TEMPO</span>
           <div className="tempo-stepper">
