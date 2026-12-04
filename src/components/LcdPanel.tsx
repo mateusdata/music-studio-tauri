@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Lock, Play, Square, Unlock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Play, Square, Unlock } from "lucide-react";
 import type { MusicPackageSummary, OtsPresetSummary } from "../types/engine";
 
 const QUICK_CHORDS: { label: string; root: number; quality: string }[] = [
@@ -26,6 +26,9 @@ export interface LcdPanelProps {
   onTempoLockToggle: () => void;
   onApplyOts: (otsIndex: number) => void;
   onChordClick: (root: number, quality: string, label: string) => void;
+  onPrevStyle?: () => void;
+  onNextStyle?: () => void;
+  canStepStyle?: boolean;
 }
 
 function getFormatPillInfo(arranger: MusicPackageSummary): {
@@ -104,6 +107,9 @@ export function LcdPanel({
   onTempoLockToggle,
   onApplyOts,
   onChordClick,
+  onPrevStyle,
+  onNextStyle,
+  canStepStyle = false,
 }: LcdPanelProps) {
   const activeStyle =
     arranger.styles[arranger.active_style_index] ?? arranger.styles[0] ?? null;
@@ -140,7 +146,34 @@ export function LcdPanel({
       <div className="lcd-screen">
         <div className="lcd-main-row">
           <div className="lcd-info-col">
-            <div className="lcd-label">RITMO ATIVO</div>
+            <div className="lcd-style-header">
+              <span className="lcd-label">RITMO ATIVO</span>
+              {(onPrevStyle || onNextStyle) && (
+                <div className="lcd-style-nav" role="group" aria-label="Trocar estilo">
+                  <button
+                    type="button"
+                    className="btn btn-xs lcd-nav-btn"
+                    aria-label="Estilo anterior"
+                    title="Voltar para o estilo/ritmo anterior"
+                    disabled={!canStepStyle}
+                    onClick={onPrevStyle}
+                  >
+                    <ChevronLeft size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs lcd-nav-btn lcd-nav-next"
+                    aria-label="Próximo estilo"
+                    title="Avançar para o próximo estilo/ritmo"
+                    disabled={!canStepStyle}
+                    onClick={onNextStyle}
+                  >
+                    <span>Próximo Estilo</span>
+                    <ChevronRight size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="lcd-style-name">
               {activeStyle?.name ?? (arranger.file_name || "Nenhum ritmo carregado")}
             </div>

@@ -1035,6 +1035,51 @@ export function App() {
     [activeStyle],
   );
 
+  const activePackageList = appMode === "kontakt" ? kontaktPackages : packages;
+  const canStepStyle = arranger.styles.length > 1 || activePackageList.length > 1;
+
+  const handleStepStyle = useCallback(
+    (delta: -1 | 1) => {
+      if (arranger.styles.length > 1) {
+        const nextIdx = arranger.active_style_index + delta;
+        if (nextIdx >= 0 && nextIdx < arranger.styles.length) {
+          void handleSelectStyle(nextIdx);
+          return;
+        }
+        if (activePackageList.length <= 1) {
+          void handleSelectStyle((nextIdx + arranger.styles.length) % arranger.styles.length);
+          return;
+        }
+      }
+
+      if (activePackageList.length > 1) {
+        const currentIdx = activePackageList.findIndex(
+          (pkg) => pkg.file_path === arranger.file_path,
+        );
+        const baseIdx = currentIdx >= 0 ? currentIdx : 0;
+        const nextPkg =
+          activePackageList[(baseIdx + delta + activePackageList.length) % activePackageList.length];
+        if (nextPkg) {
+          if (appMode === "kontakt") {
+            void handleLoadKontaktPackage(nextPkg.file_path);
+          } else {
+            void handleLoadPackage(nextPkg.file_path);
+          }
+        }
+      }
+    },
+    [
+      arranger.styles.length,
+      arranger.active_style_index,
+      arranger.file_path,
+      activePackageList,
+      appMode,
+      handleSelectStyle,
+      handleLoadKontaktPackage,
+      handleLoadPackage,
+    ],
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || event.metaKey || event.shiftKey) {
@@ -1127,6 +1172,9 @@ export function App() {
             onTempoLockToggle={handleTempoLockToggle}
             onApplyOts={handleApplyOts}
             onChordClick={handleChordClick}
+            onPrevStyle={() => handleStepStyle(-1)}
+            onNextStyle={() => handleStepStyle(1)}
+            canStepStyle={canStepStyle}
           />
 
           <VoicesSplitPanel
@@ -1151,14 +1199,14 @@ export function App() {
           onPickSoundfont={handlePickSoundfontDialog}
         />
 
-        {/* ROW 3: Two-Layer Rhythm Sections & Transport Strip */}
+        {/* ROW 3: Organized Rhythm Controls & 2x2 Section Grid */}
         <section className="panel-card arranger-rhythm-strip">
-          <div className="rhythm-strip-layer rhythm-strip-primary">
+          <div className="rhythm-utility-bar">
             <div className="arranger-transport-strip">
               <button
                 type="button"
                 aria-pressed={arranger.sync_start}
-                className={`btn ${arranger.sync_start ? "btn-flag-on" : ""}`}
+                className={`btn btn-xs ${arranger.sync_start ? "btn-flag-on" : ""}`}
                 onClick={() => handleTransportFlag("sync_start", !arranger.sync_start)}
               >
                 Synchro Start
@@ -1167,90 +1215,52 @@ export function App() {
               <button
                 type="button"
                 aria-pressed={arranger.auto_fill}
-                className={`btn ${arranger.auto_fill ? "btn-flag-on" : ""}`}
+                className={`btn btn-xs ${arranger.auto_fill ? "btn-flag-on" : ""}`}
                 onClick={() => handleTransportFlag("auto_fill", !arranger.auto_fill)}
               >
                 Auto Fill
               </button>
 
-              <button type="button" className="btn" onClick={handlePanic}>
+              <button type="button" className="btn btn-xs" onClick={handlePanic}>
                 All Notes Off
               </button>
             </div>
-
-            <div className="sections-layer-groups">
-              {SECTION_ROWS.slice(0, 2).map((row) => (
-                <div key={row.label} className="section-group-inline">
-                  <span className="section-row-tag">{row.label}</span>
-                  <div className="section-buttons-row">
-                    {row.items.map((secName) => {
-                      const exists = availableSections.has(secName);
-                      const isActive = arranger.active_section === secName;
-                      const isPending = arranger.pending_section === secName;
-                      const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
-                      return (
-                        <button
-                          key={secName}
-                          type="button"
-                          disabled={!exists && arranger.loaded}
-                          aria-keyshortcuts={shortcut}
-                          title={shortcut ? `${secName} (${shortcut})` : secName}
-                          className={`section-btn ${isActive ? "active" : ""} ${
-                            isPending ? "pending" : ""
-                          }`}
-                          onClick={() => handleSectionClick(secName)}
-                        >
-                          <span>{secName}</span>
-                          {shortcut && (
-                            <kbd className="shortcut-kbd" aria-hidden="true">
-                              {shortcut}
-                            </kbd>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
 
-          <div className="rhythm-strip-layer rhythm-strip-secondary">
-            <div className="sections-layer-groups">
-              {SECTION_ROWS.slice(2).map((row) => (
-                <div key={row.label} className="section-group-inline">
-                  <span className="section-row-tag">{row.label}</span>
-                  <div className="section-buttons-row">
-                    {row.items.map((secName) => {
-                      const exists = availableSections.has(secName);
-                      const isActive = arranger.active_section === secName;
-                      const isPending = arranger.pending_section === secName;
-                      const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
-                      return (
-                        <button
-                          key={secName}
-                          type="button"
-                          disabled={!exists && arranger.loaded}
-                          aria-keyshortcuts={shortcut}
-                          title={shortcut ? `${secName} (${shortcut})` : secName}
-                          className={`section-btn ${isActive ? "active" : ""} ${
-                            isPending ? "pending" : ""
-                          }`}
-                          onClick={() => handleSectionClick(secName)}
-                        >
-                          <span>{secName}</span>
-                          {shortcut && (
-                            <kbd className="shortcut-kbd" aria-hidden="true">
-                              {shortcut}
-                            </kbd>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+          <div className="sections-grid-2x2">
+            {SECTION_ROWS.map((row) => (
+              <div key={row.label} className="section-group-card">
+                <span className="section-row-tag">{row.label}</span>
+                <div className="section-buttons-row">
+                  {row.items.map((secName) => {
+                    const exists = availableSections.has(secName);
+                    const isActive = arranger.active_section === secName;
+                    const isPending = arranger.pending_section === secName;
+                    const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
+                    return (
+                      <button
+                        key={secName}
+                        type="button"
+                        disabled={!exists && arranger.loaded}
+                        aria-keyshortcuts={shortcut}
+                        title={shortcut ? `${secName} (${shortcut})` : secName}
+                        className={`section-btn ${isActive ? "active" : ""} ${
+                          isPending ? "pending" : ""
+                        }`}
+                        onClick={() => handleSectionClick(secName)}
+                      >
+                        <span>{secName}</span>
+                        {shortcut && (
+                          <kbd className="shortcut-kbd" aria-hidden="true">
+                            {shortcut}
+                          </kbd>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
         </section>
       </main>

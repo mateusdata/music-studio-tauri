@@ -202,14 +202,101 @@ export function ArrangerTopbar({
 
   return (
     <header className="topbar">
-      <div className="brand-block">
-        <div className="brand-badge">MS</div>
-        <div>
-          <div className="brand-title">Music Studio Tauri</div>
-          <div className="brand-sub">
-            {telemetry?.audio_backend ?? ".Music Arranger Engine"}
-          </div>
+      <div className="topbar-start-group">
+        <div className="brand-badge" title="Music Studio Tauri" aria-label="Music Studio Tauri">
+          MS
         </div>
+
+        <details className="tools-menu tools-menu-left file-menu">
+          <summary className="btn" aria-label="Arquivo">
+            <FolderOpen size={13} /> Arquivo
+          </summary>
+          <div className="tools-menu-content">
+            {isKontaktMode ? (
+              <button
+                type="button"
+                className="btn btn-kontakt"
+                aria-label="Importar Kontakt"
+                onClick={onPickKontaktDialog}
+                title="Importar pacote Kontakt (.nkm / .nki)"
+              >
+                <FolderOpen size={13} /> Importar Kontakt
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPickMusicDialog}
+                  title="Abrir pasta do Linux para importar .Music"
+                >
+                  <FolderOpen size={13} /> Importar .Music
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-sty"
+                  aria-label="Importar .STY"
+                  onClick={() => {
+                    setFormatFilter("all");
+                    onPickStyDialog();
+                  }}
+                  title="Importar um ou mais arquivos .STY (Yamaha)"
+                >
+                  <FileMusic size={13} /> Importar .STY
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-sty"
+                  aria-label="Pasta .STY"
+                  onClick={() => {
+                    setFormatFilter("all");
+                    onPickStyFolderDialog();
+                  }}
+                  title="Carregar pasta inteira de ritmos .STY"
+                >
+                  <FolderOpen size={13} /> Pasta .STY
+                </button>
+              </>
+            )}
+          </div>
+        </details>
+
+        <details className="tools-menu tools-menu-left">
+          <summary className="btn" aria-label="Ferramentas">
+            <Settings2 size={14} /> Opções
+          </summary>
+          <div className="tools-menu-content">
+            <div className="tools-menu-section">
+              <label className="tools-menu-label" htmlFor="midi-input-select">
+                Controlador MIDI
+              </label>
+              <select
+                id="midi-input-select"
+                aria-label="MIDI Input"
+                className="studio-select studio-select-sm tools-menu-select"
+                value={selectedMidiPort}
+                onChange={(e) => onMidiConnect(e.target.value)}
+              >
+                <option value="">-- MIDI In --</option>
+                {midiPorts.map((p) => (
+                  <option key={p.index} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="tools-menu-divider" />
+            <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
+            <button type="button" className="btn" disabled={!velocitySettingsReady} onClick={onVelocitySettings}>Curva de velocidade</button>
+            <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
+            <button type="button" className="btn" disabled={toolsBusy} onClick={onSaveConfiguration}>Salvar configuração atual</button>
+            <button type="button" className="btn" disabled={toolsBusy} onClick={onClearConfiguration}>Remover configuração salva</button>
+            <button type="button" className="btn" disabled={toolsBusy} onClick={onScanDuplicates}>Limpar ritmos duplicados</button>
+            <button type="button" className="btn" onClick={onExportWav}><Disc size={13} /> Exportar WAV</button>
+          </div>
+        </details>
       </div>
 
       <div className="selector-row">
@@ -294,106 +381,16 @@ export function ArrangerTopbar({
           </button>
           <button
             type="button"
-            className="btn btn-icon-step"
+            className="btn btn-icon-step btn-next-rhythm"
             aria-label="Próximo ritmo"
-            title="Próximo ritmo"
+            title="Ir para o próximo ritmo/estilo"
             disabled={!canStepRhythm}
             onClick={() => handleStepRhythm(1)}
           >
+            <span>Próx.</span>
             <ChevronRight size={14} />
           </button>
         </div>
-
-        <details className="tools-menu file-menu">
-          <summary className="btn" aria-label="Arquivo">
-            <FolderOpen size={13} /> Arquivo
-          </summary>
-          <div className="tools-menu-content">
-            {isKontaktMode ? (
-              <button
-                type="button"
-                className="btn btn-kontakt"
-                aria-label="Importar Kontakt"
-                onClick={onPickKontaktDialog}
-                title="Importar pacote Kontakt (.nkm / .nki)"
-              >
-                <FolderOpen size={13} /> Importar Kontakt
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={onPickMusicDialog}
-                  title="Abrir pasta do Linux para importar .Music"
-                >
-                  <FolderOpen size={13} /> Importar .Music
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-sty"
-                  aria-label="Importar .STY"
-                  onClick={() => {
-                    setFormatFilter("all");
-                    onPickStyDialog();
-                  }}
-                  title="Importar um ou mais arquivos .STY (Yamaha)"
-                >
-                  <FileMusic size={13} /> Importar .STY
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-sty"
-                  aria-label="Pasta .STY"
-                  onClick={() => {
-                    setFormatFilter("all");
-                    onPickStyFolderDialog();
-                  }}
-                  title="Carregar pasta inteira de ritmos .STY"
-                >
-                  <FolderOpen size={13} /> Pasta .STY
-                </button>
-              </>
-            )}
-          </div>
-        </details>
-
-        <details className="tools-menu">
-          <summary className="btn" aria-label="Ferramentas">
-            <Settings2 size={14} /> Opções
-          </summary>
-          <div className="tools-menu-content">
-            <div className="tools-menu-section">
-              <label className="tools-menu-label" htmlFor="midi-input-select">
-                Controlador MIDI
-              </label>
-              <select
-                id="midi-input-select"
-                aria-label="MIDI Input"
-                className="studio-select studio-select-sm tools-menu-select"
-                value={selectedMidiPort}
-                onChange={(e) => onMidiConnect(e.target.value)}
-              >
-                <option value="">-- MIDI In --</option>
-                {midiPorts.map((p) => (
-                  <option key={p.index} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="tools-menu-divider" />
-            <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
-            <button type="button" className="btn" disabled={!velocitySettingsReady} onClick={onVelocitySettings}>Curva de velocidade</button>
-            <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
-            <button type="button" className="btn" disabled={toolsBusy} onClick={onSaveConfiguration}>Salvar configuração atual</button>
-            <button type="button" className="btn" disabled={toolsBusy} onClick={onClearConfiguration}>Remover configuração salva</button>
-            <button type="button" className="btn" disabled={toolsBusy} onClick={onScanDuplicates}>Limpar ritmos duplicados</button>
-            <button type="button" className="btn" onClick={onExportWav}><Disc size={13} /> Exportar WAV</button>
-          </div>
-        </details>
       </div>
 
       <div className="telemetry-strip">

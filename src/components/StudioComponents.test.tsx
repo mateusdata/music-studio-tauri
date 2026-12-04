@@ -1118,11 +1118,11 @@ describe("Arranger F1-F12 keyboard shortcuts", () => {
     expect(optionsMenu).not.toBeNull();
     expect(within(optionsMenu!).getByLabelText("MIDI Input")).toBeInTheDocument();
 
-    // Next / Previous rhythm buttons step across packages in preview mode
+    // Next / Previous rhythm buttons step across packages in preview mode (both topbar & LCD)
     expect(screen.getByLabelText("Music Package Selector Trigger")).toHaveTextContent(
       "Josiran_Pisadinha_GR.Music",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Próximo ritmo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Próximo estilo" }));
     expect(screen.getByLabelText("Music Package Selector Trigger")).toHaveTextContent(
       "Arrasta_Pe_Forro_GR.Music",
     );

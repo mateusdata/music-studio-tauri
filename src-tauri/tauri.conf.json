@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Music Studio Tauri — .Music Arranger",
+        "title": "Music Studio Tauri",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

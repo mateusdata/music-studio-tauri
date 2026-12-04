@@ -311,7 +311,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
   it("renders slim arranger header, searchable selectors, LCD screen, quick chords, and virtual keyboard in preview mode", () => {
     render(<App />);
 
-    expect(screen.getByText("Music Studio Tauri")).toBeInTheDocument();
+    expect(screen.getByLabelText("Music Studio Tauri")).toBeInTheDocument();
     expect(screen.getByLabelText("Music Package Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Style Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Upper 1 Instrument")).toBeInTheDocument();

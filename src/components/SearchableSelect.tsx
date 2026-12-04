@@ -47,6 +47,7 @@ export function SearchableSelect({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const allItems = useMemo(() => {
     if (groups && groups.length > 0) {
@@ -105,7 +106,9 @@ export function SearchableSelect({
   }, [groups, filteredGroups, filteredOptions]);
 
   useEffect(() => {
-    if (open) {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (justOpened) {
       setQuery("");
       const selectedIdx = allItems.findIndex((item) => item.value === value);
       setHighlightIdx(selectedIdx >= 0 ? selectedIdx : 0);
