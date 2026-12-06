@@ -72,50 +72,6 @@ type FileWithCustomPath = File & {
   [RELATIVE_PATH_SYMBOL]?: string;
 };
 
-function attachRelativePath(file: File, relativePath: string): File {
-  const tagged = file as FileWithCustomPath;
-  tagged[RELATIVE_PATH_SYMBOL] = relativePath;
-  return tagged;
-}
-
-interface FsHandleLike {
-  kind: "file" | "directory";
-  name: string;
-}
-
-interface FsFileHandleLike extends FsHandleLike {
-  kind: "file";
-  getFile(): Promise<File>;
-}
-
-interface FsDirectoryHandleLike extends FsHandleLike {
-  kind: "directory";
-  values(): AsyncIterableIterator<FsHandleLike>;
-}
-
-async function collectDirectoryHandleFiles(
-  dirHandle: FsDirectoryHandleLike,
-  prefix: string,
-  out: File[],
-  maxDepth = 8,
-): Promise<void> {
-  if (maxDepth < 0) return;
-  for await (const entry of dirHandle.values()) {
-    if (entry.name.startsWith("._") || entry.name === ".DS_Store") continue;
-    const rel = `${prefix}/${entry.name}`;
-    if (entry.kind === "file") {
-      try {
-        const file = await (entry as FsFileHandleLike).getFile();
-        out.push(attachRelativePath(file, rel));
-      } catch {
-        // Ignore unreadable system/locked files inside a directory tree.
-      }
-    } else if (entry.kind === "directory") {
-      await collectDirectoryHandleFiles(entry as FsDirectoryHandleLike, rel, out, maxDepth - 1);
-    }
-  }
-}
-
 function openFileInput(options: {
   accept?: string;
   multiple?: boolean;
@@ -174,25 +130,10 @@ export async function pickBrowserFiles(accept: string, multiple = false): Promis
 }
 
 export async function pickBrowserDirectory(): Promise<File[] | null> {
-  const showDirPicker = (
-    window as unknown as {
-      showDirectoryPicker?: (opts?: { mode?: "read" | "readwrite" }) => Promise<FsDirectoryHandleLike>;
-    }
-  ).showDirectoryPicker;
-
-  if (typeof showDirPicker === "function") {
-    try {
-      const dirHandle = await showDirPicker({ mode: "read" });
-      const files: File[] = [];
-      await collectDirectoryHandleFiles(dirHandle, dirHandle.name, files);
-      return files;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return null;
-      }
-      // Fall back to <input webkitdirectory> if File System Access API is blocked/unsupported.
-    }
-  }
+  // Always use <input webkitdirectory> instead of showDirectoryPicker():
+  // Chrome's File System Access API blocks selecting Downloads/Documents/external drive roots
+  // with "can't open this folder because it contains system files", whereas webkitdirectory
+  // allows any user folder (and relies on native change/cancel without premature focus-cancel).
   return openFileInput({ directory: true, multiple: true });
 }
 
