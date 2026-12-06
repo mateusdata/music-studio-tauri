@@ -1,5 +1,5 @@
-//! Native Instruments Kontakt (`.nkm` Multi / `.nki` Instrument) & `.ncw` Lossless Wave
-//! importer for Modo Kontakt arranger playback (paired with companion Yamaha `.STY` styles).
+//! NKM/NKI (`.nkm` Multi / `.nki` Instrument) & `.ncw` Lossless Wave
+//! importer for Modo NKM/NKI arranger playback (paired with companion Yamaha `.STY` styles).
 
 use crate::music_studio::{
     LoadedInstrument, LoadedMusicPackage, MusicPackageEntry, OtsPresetSummary, RhythmNoteEvent,
@@ -107,7 +107,7 @@ fn decode_utf16le(bytes: &[u8]) -> String {
         .to_string()
 }
 
-/// Pure-Rust FastLZ (level 1 & 2) decompressor used by Kontakt 4.2+ `DSIN 0x74` preset chunks.
+/// Pure-Rust FastLZ (level 1 & 2) decompressor used by NKM/NKI 4.2+ `DSIN 0x74` preset chunks.
 pub fn fastlz_decompress(inp: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
     if inp.is_empty() {
         return Err("Empty FastLZ input".to_string());
@@ -314,7 +314,7 @@ pub fn decode_ncw_bytes(data: &[u8]) -> Result<(Vec<f32>, Vec<f32>, u32), String
             let blk_start = out_l.len();
             let (pos2, l_flags) = read_channel_block(pos, &mut out_l)?;
             let _ = read_channel_block(pos2, &mut out_r)?;
-            // Kontakt NCW bit 0 (0x01) indicates Mid/Side stereo coding: L = M + S, R = M - S.
+            // NKM/NKI NCW bit 0 (0x01) indicates Mid/Side stereo coding: L = M + S, R = M - S.
             if (l_flags & 1) != 0 {
                 let blk_end = out_l.len().min(out_r.len());
                 for i in blk_start..blk_end {
@@ -335,7 +335,7 @@ pub fn decode_ncw_bytes(data: &[u8]) -> Result<(Vec<f32>, Vec<f32>, u32), String
 }
 
 /// Resilient RIFF/WAVE decoder for WAV files with non-standard `fmt ` chunk sizes
-/// (e.g. 18-byte PCM fmt chunks or Kontakt/DAW-exported WAVs rejected by `hound`).
+/// (e.g. 18-byte PCM fmt chunks or NKM/NKI/DAW-exported WAVs rejected by `hound`).
 fn decode_wav_bytes_fallback(bytes: &[u8]) -> Result<(Vec<f32>, Vec<f32>, u32), String> {
     if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("Not a valid RIFF/WAVE file".to_string());
@@ -772,7 +772,7 @@ fn parse_program_0036(
     })
 }
 
-/// Parses an unencrypted Kontakt `.nkm` Multi or `.nki` Instrument file.
+/// Parses an unencrypted NKM/NKI `.nkm` Multi or `.nki` Instrument file.
 pub fn parse_kontakt_file(path: &Path) -> Result<ParsedKontaktMulti, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Falha ao ler '{}': {e}", path.display()))?;
@@ -783,7 +783,7 @@ pub fn parse_kontakt_file(path: &Path) -> Result<ParsedKontaktMulti, String> {
     parse_kontakt_bytes(fallback, &data)
 }
 
-/// Parses an unencrypted Kontakt `.nkm` Multi or `.nki` Instrument from in-memory bytes.
+/// Parses an unencrypted NKM/NKI `.nkm` Multi or `.nki` Instrument from in-memory bytes.
 pub fn parse_kontakt_bytes(
     fallback_name_hint: &str,
     data: &[u8],
@@ -1062,7 +1062,7 @@ fn decode_program_zones_with_loader(
             continue;
         }
 
-        // Honor Kontakt BZone sample_start / sample_end offsets (crucial for trimmed drum hits)
+        // Honor NKM/NKI BZone sample_start / sample_end offsets (crucial for trimmed drum hits)
         let s_start = (z.sample_start as usize).min(raw_len.saturating_sub(4));
         let s_end = if z.sample_end > 0 && (z.sample_end as usize) > s_start + 32 {
             (z.sample_end as usize).min(raw_len)
@@ -1143,7 +1143,7 @@ fn decode_program_zones_with_loader(
             z.root_key
         };
 
-        // Honor authored Kontakt BProgram * BGroup * BZone volumes faithfully (without artificial
+        // Honor authored NKM/NKI BProgram * BGroup * BZone volumes faithfully (without artificial
         // lower clamps that previously amplified quiet Triangle/Percussion groups 10x-33x).
         let gain = if is_drum {
             (prog.volume.clamp(0.0, 2.0) * g_vol * z.volume).clamp(0.0, 2.0)
@@ -1213,7 +1213,7 @@ fn slot_label(slot: usize) -> &'static str {
     }
 }
 
-/// Builds a playable `LoadedMusicPackage` in **Modo Kontakt** from a `.nkm`/`.nki` file
+/// Builds a playable `LoadedMusicPackage` in **Modo NKM/NKI** from a `.nkm`/`.nki` file
 /// paired with its companion Yamaha `.STY` rhythm files in the same folder.
 pub fn build_kontakt_package(
     nkm_path: &Path,
@@ -1298,7 +1298,7 @@ pub fn build_kontakt_package(
     )
 }
 
-/// Builds a playable `LoadedMusicPackage` in **Modo Kontakt** completely from in-memory bytes
+/// Builds a playable `LoadedMusicPackage` in **Modo NKM/NKI** completely from in-memory bytes
 /// (for WebAssembly / browser folder imports).
 pub fn build_kontakt_package_from_memory(
     nkm_name: &str,
@@ -1390,7 +1390,7 @@ fn assemble_kontakt_package(
     file_path: String,
 ) -> Result<LoadedMusicPackage, String> {
 
-    // Preserve authored Kontakt program & group relative gains (no artificial boost that
+    // Preserve authored NKM/NKI program & group relative gains (no artificial boost that
     // could distort quiet percussion/triangle balance).
     let kit_norm = 1.0_f32;
 
@@ -1628,7 +1628,7 @@ fn assemble_kontakt_package(
                         let track_vol = if is_drum {
                             (sty_vol * 0.85).clamp(0.0, 1.5)
                         } else if mix_vol < 0.005 {
-                            // Keep Kontakt-muted background tracks (e.g. PAD vol=0.0) silent
+                            // Keep NKM/NKI-muted background tracks (e.g. PAD vol=0.0) silent
                             0.0
                         } else {
                             (mix_vol * sty_vol * 0.85).clamp(0.0, 1.5)
@@ -1814,14 +1814,14 @@ fn dedup_and_sort_kontakt(raw: Vec<MusicPackageEntry>) -> Vec<MusicPackageEntry>
     deduped
 }
 
-/// Lists discovered Kontakt `.nkm` rhythm packs inside a directory (recursive across subfolders).
+/// Lists discovered NKM/NKI `.nkm` rhythm packs inside a directory (recursive across subfolders).
 pub fn list_kontakt_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
     let mut raw = Vec::new();
     scan_dir_for_kontakt(dir, 6, true, &mut raw);
     dedup_and_sort_kontakt(raw)
 }
 
-/// Lists Kontakt packs in a single selected folder (prefers `.nkm + .STY`, falls back to any `.nkm`/`.nki`).
+/// Lists NKM/NKI packs in a single selected folder (prefers `.nkm + .STY`, falls back to any `.nkm`/`.nki`).
 pub fn list_single_kontakt_folder_packages(dir: &Path) -> Vec<MusicPackageEntry> {
     let with_sty = list_kontakt_packages_in_dir(dir);
     if !with_sty.is_empty() {
@@ -1832,7 +1832,7 @@ pub fn list_single_kontakt_folder_packages(dir: &Path) -> Vec<MusicPackageEntry>
     dedup_and_sort_kontakt(raw)
 }
 
-/// Lists discovered Kontakt `.nkm` rhythm packs (and `.nki` instruments) in user directories.
+/// Lists discovered NKM/NKI `.nkm` rhythm packs (and `.nki` instruments) in user directories.
 pub fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
     list_kontakt_packages_in_dir(Path::new(USER_DOWNLOADS_KONTAKT_DIR))
 }
@@ -2037,7 +2037,7 @@ mod tests {
             assert_eq!(engine.detected_chord_label, "C7");
         }
 
-        // Verify CMaj7-declared triad-only Kontakt track voices distinct 7th on C7 vs C
+        // Verify CMaj7-declared triad-only NKM/NKI track voices distinct 7th on C7 vs C
         let rule = crate::yamaha_sty::CasmRule {
             src_ch: 11,
             dest_ch: 11,

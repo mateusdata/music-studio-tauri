@@ -140,8 +140,8 @@ impl CasmRule {
         self.transpose_note_with_range_mode(raw_note, spec, is_drum, is_bass, false, false)
     }
 
-    /// Kontakt sample maps may intentionally use keys outside the piano range.
-    /// Keep the legacy transposer unchanged for Music Studio and SoundFont styles.
+    /// NKM/NKI sample maps may intentionally use keys outside the piano range.
+    /// Keep the legacy transposer unchanged for Piangutec and SoundFont styles.
     pub fn transpose_note_kontakt(
         &self,
         raw_note: u8,
@@ -215,7 +215,7 @@ impl CasmRule {
 
         let mut eff_spec = spec;
         if kontakt_range {
-            // In Modo Kontakt, target chords without a 7th/6th extension should not leak a stray
+            // In Modo NKM/NKI, target chords without a 7th/6th extension should not leak a stray
             // 7th from CMaj7 source patterns.
             let target_has_seventh_or_sixth = matches!(
                 spec.yamaha_bit,
@@ -230,7 +230,7 @@ impl CasmRule {
             && triad_only_chord_track
             && matches!(self.src_chord_type, 2 | 3 | 5)
         {
-            // Many Kontakt .STY packs declare CMaj7 (src_chord_type=2) in Ctab even when
+            // Many NKM/NKI .STY packs declare CMaj7 (src_chord_type=2) in Ctab even when
             // the authored MIDI track only has [C, E, G] triad notes. Treat such multi-note
             // triad tracks as plain Major so 7th/9th chords voice their 7th cleanly.
             0
@@ -516,7 +516,7 @@ fn fold_note_into_range(raw_transposed: i16, r: &CasmRangeRule) -> u8 {
     pitch.clamp(lo, hi) as u8
 }
 
-/// Folds a transposed MIDI note into the full 0..=127 CASM range for Kontakt packs
+/// Folds a transposed MIDI note into the full 0..=127 CASM range for NKM/NKI packs
 /// whose sample maps legitimately live below A0 (e.g. 0..11 or 12..23 loop/chord triggers).
 fn fold_note_into_kontakt_range(raw_transposed: i16, r: &CasmRangeRule) -> u8 {
     let lo = r.note_low.min(r.note_high).min(127) as i16;
@@ -577,7 +577,7 @@ fn map_chord_interval(
     if iv == 0 {
         // When a non-bass Chord/Pad pattern is authored as a plain 3-note triad (Major=0 or Minor=8)
         // with no 7th in the source pattern, voice 7th/9th/dim7 chords by shifting root notes in
-        // chord tracks to the chord's 7th (matching Music Studio / Yamaha Chord NTT voicing),
+        // chord tracks to the chord's 7th (matching Piangutec / Yamaha Chord NTT voicing),
         // while Bass keeps the solid root.
         let is_plain_triad_source = matches!(src_chord_type, 0 | 8);
         let target_is_seventh = matches!(

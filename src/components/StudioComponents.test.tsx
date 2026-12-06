@@ -425,7 +425,7 @@ describe("Studio UI components", () => {
     expect(screen.queryByTestId("save-preset-popover")).not.toBeInTheDocument();
   });
 
-  it("renders slim Music Studio Arranger in App and wires custom .Music import & searchable voices", async () => {
+  it("renders slim Piangutec Arranger in App and wires custom .Music import & searchable voices", async () => {
     vi.spyOn(engineClient, "isTauri").mockReturnValue(true);
     vi.spyOn(engineClient, "listMusicPackages").mockResolvedValue([
       {
@@ -1085,7 +1085,7 @@ describe("Arranger F1-F12 keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "F9", ctrlKey: true });
     expect(screen.getByRole("button", { name: "Ending 1" })).toHaveClass("active");
 
-    // Works identically in Modo Kontakt
+    // Works identically in Modo NKM/NKI
     fireEvent.click(screen.getByRole("button", { name: "Modo Kontakt" }));
     fireEvent.keyDown(window, { key: "F1" });
     expect(screen.getByRole("button", { name: "STOP RITMO" })).toBeInTheDocument();

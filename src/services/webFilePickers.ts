@@ -31,7 +31,7 @@ export function packBinaryFiles(files: { name: string; bytes: ArrayBuffer }[]): 
 /**
  * Streams browser `File` objects in small batches directly into a single pre-sized
  * `ArrayBuffer`, avoiding holding both all per-file buffers and the packed buffer
- * in RAM at the same time (critical for large Kontakt `.ncw` sample folders).
+ * in RAM at the same time (critical for large `.ncw` sample folders).
  */
 export async function packBrowserFilesStreaming(
   files: File[],

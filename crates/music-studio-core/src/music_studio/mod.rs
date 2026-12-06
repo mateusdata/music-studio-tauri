@@ -509,7 +509,7 @@ fn looks_like_zone_97(data: &[u8], off: usize) -> bool {
     let ch = hdr[36];
     let sr_u32 = u32::from_le_bytes([hdr[37], hdr[38], hdr[39], hdr[40]]);
     let eff_sr = if sr_u32 != 0 { sr_u32 } else { sr_u16 };
-    // Music Studio stores the low 16 bits of sample_rate in hdr[33..35] (e.g. 192000 & 0xFFFF = 60928).
+    // Piangutec stores the low 16 bits of sample_rate in hdr[33..35] (e.g. 192000 & 0xFFFF = 60928).
     let sr_consistent = sr_u32 == 0 || sr_u16 == 0 || (sr_u32 & 0xFFFF) == sr_u16;
     let nfr = u32::from_le_bytes([hdr[45], hdr[46], hdr[47], hdr[48]]);
     root <= 127
@@ -1415,12 +1415,12 @@ fn parse_rhythm_tracks(
     by_section
 }
 
-/// Parses a proprietary Music Studio `.Music` / `.Template` binary file completely cleanly.
+/// Parses a proprietary Piangutec `.Music` / `.Template` binary file completely cleanly.
 pub fn parse_music_file(path: &Path) -> Result<LoadedMusicPackage, String> {
     parse_music_file_internal(path, true)
 }
 
-/// Parses a Music Studio `.Music` / `.Template` binary directly from in-memory bytes (for WebAssembly / fixtures).
+/// Parses a Piangutec `.Music` / `.Template` binary directly from in-memory bytes (for WebAssembly / fixtures).
 pub fn parse_music_bytes(
     file_name: &str,
     file_path: &str,
@@ -1762,7 +1762,7 @@ fn parse_music_bytes_internal(
     })
 }
 
-/// Parses a standalone Music Studio `.Instrument` binary file into a playable `LoadedInstrument`.
+/// Parses a standalone Piangutec `.Instrument` binary file into a playable `LoadedInstrument`.
 pub fn parse_instrument_file(path: &Path, index: usize) -> Result<LoadedInstrument, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Failed to read '{}': {}", path.display(), e))?;
@@ -1773,7 +1773,7 @@ pub fn parse_instrument_file(path: &Path, index: usize) -> Result<LoadedInstrume
     parse_instrument_bytes(file_name, &data, index)
 }
 
-/// Parses a standalone Music Studio `.Instrument` binary directly from in-memory bytes.
+/// Parses a standalone Piangutec `.Instrument` binary directly from in-memory bytes.
 pub fn parse_instrument_bytes(
     file_name: &str,
     data: &[u8],
@@ -3592,7 +3592,7 @@ impl MusicStudioArrangerEngine {
     }
 
     /// Releases the currently loaded package and all active sampler voices immediately
-    /// so multi-gigabyte sample buffers (e.g. Kontakt kits) are freed before loading another pack.
+    /// so multi-gigabyte sample buffers (e.g. NKM/NKI kits) are freed before loading another pack.
     pub fn unload_package(&mut self) {
         self.all_notes_off();
         self.voices.clear();
@@ -4239,7 +4239,7 @@ impl MusicStudioArrangerEngine {
 
         let is_kontakt = pkg.source_format == "kontakt";
         let zone = if inst.is_drumkit && is_kontakt {
-            // Kontakt drumkits obey [key_low..=key_high] + [vel_low..=vel_high] strictly first,
+            // NKM/NKI drumkits obey [key_low..=key_high] + [vel_low..=vel_high] strictly first,
             // avoiding misfires from zones whose root_key lies outside their key range.
             inst.zones
                 .iter()
@@ -4284,7 +4284,7 @@ impl MusicStudioArrangerEngine {
                     })
                 })
         } else if from_rhythm && is_kontakt {
-            // Kontakt rhythm tracks obey strict [key_low..=key_high] and [vel_low..=vel_high]
+            // NKM/NKI rhythm tracks obey strict [key_low..=key_high] and [vel_low..=vel_high]
             // zone gates so SFX / velocity-sliced guitars (GTR CALANGO, EFX) never misfire on
             // out-of-range keys or velocities.
             inst.zones.iter().find(|z| {
@@ -4573,7 +4573,7 @@ impl MusicStudioArrangerEngine {
             return;
         }
 
-        // Advance rhythm sequencer if active (Music Studio clock = 500 ticks per quarter-note beat)
+        // Advance rhythm sequencer if active (Piangutec clock = 500 ticks per quarter-note beat)
         if self.rhythm_playing && self.package.is_some() {
             let ticks_per_block =
                 (frames as f64) * (self.bpm as f64 / 60.0) * 500.0 / (self.sr as f64);

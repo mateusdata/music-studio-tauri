@@ -709,7 +709,7 @@ export class WebEngineAdapter {
   async loadKontaktPackage(path: string): Promise<MusicPackageSummary> {
     const stored = this.importedFolders.get("kontakt")?.files.find((file) => file.filePath === path);
     if (!stored || stored.kind !== "kontakt") {
-      throw new Error(`Pacote Kontakt '${path}' não está disponível na sessão web.`);
+      throw new Error(`Kit NKM/NKI '${path}' não está disponível na sessão web.`);
     }
     await this.resumeAudio();
     return this.loadStoredPackage(stored);
@@ -761,7 +761,7 @@ export class WebEngineAdapter {
         file_name: fileName,
         file_path: filePath,
         size_mb: bundle.nkmFile.size / (1024 * 1024),
-        version: bundle.styleFiles.length > 0 ? "Kontakt Multi + STY" : "Kontakt",
+        version: bundle.styleFiles.length > 0 ? "NKM + STY" : "NKM/NKI",
         format: "kontakt",
       })),
     });

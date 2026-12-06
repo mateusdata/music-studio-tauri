@@ -1132,7 +1132,7 @@ describe("Startup, audio negotiation, and maintenance", () => {
     await waitFor(() => expect(clear).toHaveBeenCalledOnce());
   });
 
-  it("imports temporary .Music and Kontakt folders, hides duplicate cleanup, and clears via X or Remover configuração salva", async () => {
+  it("imports temporary .Music and NKM/NKI folders, hides duplicate cleanup, and clears via X or Remover configuração salva", async () => {
     const mappedPackages: MusicPackageEntry[] = [
       { file_name: "Mapped_Default.Music", file_path: "/mapped/Mapped_Default.Music", size_mb: 10, version: "1.4", format: "music" },
     ];
@@ -1253,8 +1253,8 @@ describe("Late saved configuration bootstrap", () => {
   });
 });
 
-describe("Modo Kontakt", () => {
-  it("switches to Modo Kontakt, lists and loads Kontakt pack, and shows Importar Kontakt", async () => {
+describe("Modo NKM/NKI", () => {
+  it("switches to Modo NKM/NKI, lists and loads NKM/NKI pack, and shows Importar NKM/NKI", async () => {
     const musicState = buildMockArrangerState();
     setupTauriStateMocks([], musicState);
     const kontaktPack: MusicPackageEntry = {
