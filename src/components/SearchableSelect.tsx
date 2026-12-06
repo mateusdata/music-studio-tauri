@@ -109,6 +109,9 @@ export function SearchableSelect({
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (justOpened) {
+      window.dispatchEvent(
+        new CustomEvent("studio:menu-open", { detail: containerRef.current }),
+      );
       setQuery("");
       const selectedIdx = allItems.findIndex((item) => item.value === value);
       setHighlightIdx(selectedIdx >= 0 ? selectedIdx : 0);
@@ -131,8 +134,25 @@ export function SearchableSelect({
         setOpen(false);
       }
     };
+    const handleOtherMenuOpen = (e: Event) => {
+      const source = (e as CustomEvent<HTMLElement | null>).detail;
+      if (source !== containerRef.current) {
+        setOpen(false);
+      }
+    };
+    const handleEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("studio:menu-open", handleOtherMenuOpen);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("studio:menu-open", handleOtherMenuOpen);
+    };
   }, [open]);
 
   const selectItem = (val: string) => {

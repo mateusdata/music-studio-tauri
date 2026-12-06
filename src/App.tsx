@@ -359,6 +359,63 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const closeDetailsMenus = (except?: EventTarget | null) => {
+      document.querySelectorAll<HTMLDetailsElement>("details.tools-menu[open]").forEach((el) => {
+        if (el !== except) {
+          el.open = false;
+        }
+      });
+    };
+
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      document.querySelectorAll<HTMLDetailsElement>("details.tools-menu[open]").forEach((el) => {
+        if (!target || !el.contains(target)) {
+          el.open = false;
+        }
+      });
+    };
+
+    const handleClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const actionButton = target.closest("details.tools-menu[open] button");
+      if (actionButton) {
+        const details = actionButton.closest<HTMLDetailsElement>("details.tools-menu");
+        if (details) {
+          details.open = false;
+        }
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeDetailsMenus();
+      }
+    };
+
+    const handleMenuOpen = (e: Event) => {
+      const source = (e as CustomEvent<HTMLElement | null>).detail;
+      closeDetailsMenus(source);
+    };
+
+    document.addEventListener("mousedown", handleMouseDown, true);
+    document.addEventListener("click", handleClick);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("studio:menu-open", handleMenuOpen);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown, true);
+      document.removeEventListener("click", handleClick);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("studio:menu-open", handleMenuOpen);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("studio:menu-open", { detail: null }));
+  }, [appMode]);
+
+  useEffect(() => {
     if (telemetry?.audio_error) appendLog(telemetry.audio_error, "Áudio");
   }, [telemetry?.audio_error, appendLog]);
   useEffect(() => {
@@ -455,30 +512,32 @@ export function App() {
 
   const handlePickKontaktDialog = useCallback(async () => {
     if (!engineClient.isTauri()) {
-      setStatusMsg("Importador Kontakt (.nkm/.nki) disponível no aplicativo desktop Tauri");
+      setStatusMsg("Importador Kontakt disponível no aplicativo desktop Tauri");
       return;
     }
     arrangerRevision.current++;
-    setStatusMsg("Selecionando pacote Kontakt (.nkm / .nki)...");
+    setStatusMsg("Selecionando pasta de um ritmo Kontakt...");
     try {
-      const nextState = await engineClient.pickKontaktDialog();
-      if (!nextState) {
+      const result = await engineClient.pickKontaktDialog();
+      if (!result) {
         setStatusMsg("Importação Kontakt cancelada.");
         return;
       }
       arrangerRevision.current++;
       setAppMode("kontakt");
-      setArranger(nextState);
-      if (!importedKontaktFolder) {
-        setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
-      }
+      setImportedKontaktFolder({
+        folderPath: result.folder_path,
+        folderName: result.folder_name,
+        packages: result.entries,
+      });
+      setArranger(result.summary);
       setStatusMsg(
-        `Modo Kontakt: ${nextState.file_name} (${nextState.instruments.length} timbres, ${nextState.styles.length} ritmo(s))`,
+        `Modo Kontakt: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
       );
     } catch (err) {
-      setStatusMsg(`Falha ao importar pacote Kontakt: ${String(err)}`);
+      setStatusMsg(`Falha ao importar pasta Kontakt: ${String(err)}`);
     }
-  }, [importedKontaktFolder]);
+  }, []);
 
   const handlePickKontaktFolderDialog = useCallback(async () => {
     if (!engineClient.isTauri()) {

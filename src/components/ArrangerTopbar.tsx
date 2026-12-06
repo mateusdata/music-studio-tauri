@@ -219,7 +219,16 @@ export function ArrangerTopbar({
           MS
         </div>
 
-        <details className="tools-menu tools-menu-left file-menu">
+        <details
+          className="tools-menu tools-menu-left file-menu"
+          onToggle={(e) => {
+            if (e.currentTarget.open) {
+              window.dispatchEvent(
+                new CustomEvent("studio:menu-open", { detail: e.currentTarget }),
+              );
+            }
+          }}
+        >
           <summary className="btn" aria-label="Arquivo">
             <FolderOpen size={13} /> Arquivo
           </summary>
@@ -229,20 +238,20 @@ export function ArrangerTopbar({
                 <button
                   type="button"
                   className="btn btn-kontakt"
-                  aria-label="Importar Kontakt"
+                  aria-label="Importar um Kontakt"
                   onClick={onPickKontaktDialog}
-                  title="Importar pacote Kontakt (.nkm / .nki)"
+                  title="Importar pasta de um ritmo Kontakt"
                 >
-                  <FolderOpen size={13} /> Importar Kontakt
+                  <FolderOpen size={13} /> Importar um Kontakt
                 </button>
                 <button
                   type="button"
                   className="btn btn-kontakt"
-                  aria-label="Pasta Kontakt"
+                  aria-label="Importar múltiplos Kontakt"
                   onClick={onPickKontaktFolderDialog}
-                  title="Carregar pasta inteira de pacotes Kontakt (.nkm + .STY)"
+                  title="Importar pasta contendo várias pastas de ritmos Kontakt"
                 >
-                  <FolderOpen size={13} /> Pasta Kontakt
+                  <FolderOpen size={13} /> Importar múltiplos Kontakt
                 </button>
               </>
             ) : (
@@ -309,7 +318,16 @@ export function ArrangerTopbar({
           </div>
         </details>
 
-        <details className="tools-menu tools-menu-left">
+        <details
+          className="tools-menu tools-menu-left"
+          onToggle={(e) => {
+            if (e.currentTarget.open) {
+              window.dispatchEvent(
+                new CustomEvent("studio:menu-open", { detail: e.currentTarget }),
+              );
+            }
+          }}
+        >
           <summary className="btn" aria-label="Ferramentas">
             <Settings2 size={14} /> Opções
           </summary>

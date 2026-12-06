@@ -133,8 +133,8 @@ export const engineClient = {
     return invoke<MusicPackageSummary>("load_kontakt_package", { path });
   },
 
-  async pickKontaktDialog(): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_kontakt_dialog");
+  async pickKontaktDialog(): Promise<ImportedFolderResult | null> {
+    return invoke<ImportedFolderResult | null>("pick_kontakt_dialog");
   },
 
   async pickKontaktFolderDialog(): Promise<ImportedFolderResult | null> {

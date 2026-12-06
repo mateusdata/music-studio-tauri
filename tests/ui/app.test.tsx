@@ -1282,6 +1282,38 @@ describe("Modo Kontakt", () => {
     await waitFor(() => expect(listKontakt).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(loadKontakt).toHaveBeenCalledWith(kontaktPack.file_path));
     expect(kontaktBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Importar Kontakt" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar um Kontakt" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar múltiplos Kontakt" })).toBeInTheDocument();
+  });
+
+  it("closes menus when clicking outside or opening another menu", async () => {
+    setupTauriStateMocks([], buildMockArrangerState());
+    render(<App />);
+    expect(await screen.findByText("Visor do Arranjador")).toBeInTheDocument();
+
+    const arquivoSummary = screen.getByLabelText("Arquivo");
+    const opcoesSummary = screen.getByLabelText("Ferramentas");
+    const arquivoDetails = arquivoSummary.closest("details") as HTMLDetailsElement;
+    const opcoesDetails = opcoesSummary.closest("details") as HTMLDetailsElement;
+
+    // Open Arquivo
+    arquivoDetails.open = true;
+    fireEvent(arquivoDetails, new Event("toggle"));
+    expect(arquivoDetails.open).toBe(true);
+
+    // Open Opções -> closes Arquivo
+    opcoesDetails.open = true;
+    fireEvent(opcoesDetails, new Event("toggle"));
+    expect(opcoesDetails.open).toBe(true);
+    expect(arquivoDetails.open).toBe(false);
+
+    // Opening Upper 1 SearchableSelect -> closes Opções
+    fireEvent.click(screen.getByLabelText("Upper 1 Instrument Trigger"));
+    expect(opcoesDetails.open).toBe(false);
+    expect(screen.getByTestId("upper-1-instrument-popover")).toBeInTheDocument();
+
+    // Clicking outside -> closes Upper 1 popover
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("upper-1-instrument-popover")).not.toBeInTheDocument();
   });
 });

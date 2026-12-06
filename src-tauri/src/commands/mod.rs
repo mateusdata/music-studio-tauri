@@ -272,7 +272,24 @@ pub async fn pick_music_folder_dialog(
                 chosen_dir
             ));
         }
-        let summary = engine.load_music_package(&PathBuf::from(&entries[0].file_path))?;
+        let mut last_err = None;
+        let mut loaded = None;
+        for entry in &entries {
+            match engine.load_music_package(&PathBuf::from(&entry.file_path)) {
+                Ok(s) => {
+                    loaded = Some(s);
+                    break;
+                }
+                Err(e) => {
+                    if last_err.is_none() {
+                        last_err = Some(e);
+                    }
+                }
+            }
+        }
+        let summary = loaded.ok_or_else(|| {
+            last_err.unwrap_or_else(|| "Falha ao carregar os ritmos .Music da pasta".to_string())
+        })?;
         Ok(Some(ImportedFolderResult {
             folder_name: folder_display_name(&chosen_dir),
             folder_path: chosen_dir,
@@ -724,58 +741,45 @@ pub async fn load_kontakt_package(
     .map_err(|e| format!("Falha ao carregar pacote Kontakt: {e}"))?
 }
 
-#[tauri::command]
-pub async fn pick_kontakt_dialog(
-    engine: State<'_, Arc<AudioEngineManager>>,
-) -> Result<Option<MusicPackageSummary>, String> {
-    let engine = Arc::clone(engine.inner());
-    tauri::async_runtime::spawn_blocking(move || {
-        let default_dir = if Path::new(crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR).exists() {
-            format!("{}/", crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR)
-        } else if Path::new(crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR).exists() {
-            format!("{}/", crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR)
-        } else {
-            "/home/data/Downloads/".to_string()
-        };
-        let output = std::process::Command::new("/usr/bin/zenity")
-            .arg("--file-selection")
-            .arg("--title=Importar Pacote Kontakt (.NKM / .NKI)")
-            .arg(format!("--filename={default_dir}"))
-            .arg("--file-filter=Kontakt Multi/Instrument (*.nkm *.NKM *.nki *.NKI) | *.nkm *.NKM *.nki *.NKI")
-            .arg("--file-filter=Todos os arquivos | *")
-            .output()
-            .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
+fn default_kontakt_dialog_dir() -> String {
+    if Path::new(crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR).exists() {
+        format!("{}/", crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR)
+    } else if Path::new(crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR).exists() {
+        format!("{}/", crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR)
+    } else {
+        "/home/data/Downloads/".to_string()
+    }
+}
 
-        if !output.status.success() {
-            return Ok(None);
+fn load_first_valid_kontakt(
+    engine: &AudioEngineManager,
+    entries: &[MusicPackageEntry],
+) -> Result<MusicPackageSummary, String> {
+    let mut first_err = None;
+    for entry in entries {
+        match engine.load_kontakt_package(&PathBuf::from(&entry.file_path)) {
+            Ok(summary) => return Ok(summary),
+            Err(err) => {
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
         }
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if selected.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(engine.load_kontakt_package(&PathBuf::from(selected))?))
-    })
-    .await
-    .map_err(|e| format!("Falha na tarefa: {e}"))?
+    }
+    Err(first_err.unwrap_or_else(|| "Falha ao carregar pacotes Kontakt da pasta".to_string()))
 }
 
 #[tauri::command]
-pub async fn pick_kontakt_folder_dialog(
+pub async fn pick_kontakt_dialog(
     engine: State<'_, Arc<AudioEngineManager>>,
 ) -> Result<Option<ImportedFolderResult>, String> {
     let engine = Arc::clone(engine.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let default_dir = if Path::new(crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR).exists() {
-            format!("{}/", crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR)
-        } else if Path::new(crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR).exists() {
-            format!("{}/", crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR)
-        } else {
-            "/home/data/Downloads/".to_string()
-        };
+        let default_dir = default_kontakt_dialog_dir();
         let output = std::process::Command::new("/usr/bin/zenity")
             .arg("--file-selection")
             .arg("--directory")
-            .arg("--title=Selecionar Pasta Kontakt (.NKM + .STY)")
+            .arg("--title=Importar um Ritmo Kontakt (Selecionar Pasta)")
             .arg(format!("--filename={default_dir}"))
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
@@ -787,14 +791,55 @@ pub async fn pick_kontakt_folder_dialog(
         if chosen_dir.is_empty() {
             return Ok(None);
         }
-        let entries = crate::kontakt::list_kontakt_packages_in_dir(Path::new(&chosen_dir));
+        let entries = crate::kontakt::list_single_kontakt_folder_packages(Path::new(&chosen_dir));
         if entries.is_empty() {
             return Err(format!(
-                "Nenhum pacote Kontakt (.nkm + .STY) encontrado em '{}'",
+                "Nenhum pacote Kontakt (.nkm / .nki) encontrado em '{}'",
                 chosen_dir
             ));
         }
-        let summary = engine.load_kontakt_package(&PathBuf::from(&entries[0].file_path))?;
+        let summary = load_first_valid_kontakt(&engine, &entries)?;
+        Ok(Some(ImportedFolderResult {
+            folder_name: folder_display_name(&chosen_dir),
+            folder_path: chosen_dir,
+            entries,
+            summary,
+        }))
+    })
+    .await
+    .map_err(|e| format!("Falha na tarefa: {e}"))?
+}
+
+#[tauri::command]
+pub async fn pick_kontakt_folder_dialog(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<Option<ImportedFolderResult>, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let default_dir = default_kontakt_dialog_dir();
+        let output = std::process::Command::new("/usr/bin/zenity")
+            .arg("--file-selection")
+            .arg("--directory")
+            .arg("--title=Importar Múltiplos Ritmos Kontakt (Pasta Principal)")
+            .arg(format!("--filename={default_dir}"))
+            .output()
+            .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let chosen_dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if chosen_dir.is_empty() {
+            return Ok(None);
+        }
+        let entries = crate::kontakt::list_single_kontakt_folder_packages(Path::new(&chosen_dir));
+        if entries.is_empty() {
+            return Err(format!(
+                "Nenhum pacote Kontakt (.nkm / .nki) encontrado em '{}'",
+                chosen_dir
+            ));
+        }
+        let summary = load_first_valid_kontakt(&engine, &entries)?;
         Ok(Some(ImportedFolderResult {
             folder_name: folder_display_name(&chosen_dir),
             folder_path: chosen_dir,

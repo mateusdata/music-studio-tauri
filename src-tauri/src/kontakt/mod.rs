@@ -927,10 +927,9 @@ fn index_sample_files_in_dir(dir: &Path, depth: usize, out: &mut HashMap<String,
     }
 }
 
-fn find_companion_sty_files(base_dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(base_dir) else {
-        return out;
+fn collect_sty_files_in_single_dir(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
     };
     for entry in rd.flatten() {
         let p = entry.path();
@@ -945,7 +944,28 @@ fn find_companion_sty_files(base_dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
+}
+
+fn find_companion_sty_files(base_dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    collect_sty_files_in_single_dir(base_dir, &mut out);
+    if out.is_empty() {
+        if let Ok(rd) = std::fs::read_dir(base_dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_dir() && !entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                    collect_sty_files_in_single_dir(&p, &mut out);
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        if let Some(parent) = base_dir.parent() {
+            collect_sty_files_in_single_dir(parent, &mut out);
+        }
+    }
     out.sort();
+    out.dedup();
     out
 }
 
@@ -1551,17 +1571,22 @@ pub fn build_kontakt_package(
     })
 }
 
-fn scan_dir_for_kontakt(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntry>) {
+fn scan_dir_for_kontakt(
+    dir: &Path,
+    depth: usize,
+    require_sty: bool,
+    out: &mut Vec<MusicPackageEntry>,
+) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in rd.flatten() {
-        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(true) {
+        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
             continue;
         }
         let p = entry.path();
         if p.is_dir() && depth > 0 {
-            scan_dir_for_kontakt(&p, depth - 1, out);
+            scan_dir_for_kontakt(&p, depth - 1, require_sty, out);
             continue;
         }
         if !p.is_file() {
@@ -1572,15 +1597,18 @@ fn scan_dir_for_kontakt(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntr
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        // Only list Kontakt Multi (.nkm) packs that have companion .STY rhythm files.
-        if ext != "nkm" {
+        if require_sty {
+            if ext != "nkm" {
+                continue;
+            }
+        } else if ext != "nkm" && ext != "nki" {
             continue;
         }
         let has_sty = p
             .parent()
             .map(|d| !find_companion_sty_files(d).is_empty())
             .unwrap_or(false);
-        if !has_sty {
+        if require_sty && !has_sty {
             continue;
         }
         if let Ok(meta) = std::fs::metadata(&p) {
@@ -1589,22 +1617,25 @@ fn scan_dir_for_kontakt(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntr
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
+            let version = if has_sty && ext == "nkm" {
+                "Kontakt Multi + STY".to_string()
+            } else if ext == "nkm" {
+                "Kontakt Multi".to_string()
+            } else {
+                "Kontakt Instrument".to_string()
+            };
             out.push(MusicPackageEntry {
                 file_name,
                 file_path: p.to_string_lossy().to_string(),
                 size_mb: (meta.len() as f32) / (1024.0 * 1024.0),
-                version: "Kontakt Multi + STY".to_string(),
+                version,
                 format: "kontakt".to_string(),
             });
         }
     }
 }
 
-/// Lists discovered Kontakt `.nkm` rhythm packs inside a specific directory.
-pub fn list_kontakt_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
-    let mut raw = Vec::new();
-    scan_dir_for_kontakt(dir, 4, &mut raw);
-
+fn dedup_and_sort_kontakt(raw: Vec<MusicPackageEntry>) -> Vec<MusicPackageEntry> {
     let mut seen = HashSet::new();
     let mut deduped = Vec::with_capacity(raw.len());
     for entry in raw {
@@ -1630,6 +1661,24 @@ pub fn list_kontakt_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
             .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
     });
     deduped
+}
+
+/// Lists discovered Kontakt `.nkm` rhythm packs inside a directory (recursive across subfolders).
+pub fn list_kontakt_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
+    let mut raw = Vec::new();
+    scan_dir_for_kontakt(dir, 6, true, &mut raw);
+    dedup_and_sort_kontakt(raw)
+}
+
+/// Lists Kontakt packs in a single selected folder (prefers `.nkm + .STY`, falls back to any `.nkm`/`.nki`).
+pub fn list_single_kontakt_folder_packages(dir: &Path) -> Vec<MusicPackageEntry> {
+    let with_sty = list_kontakt_packages_in_dir(dir);
+    if !with_sty.is_empty() {
+        return with_sty;
+    }
+    let mut raw = Vec::new();
+    scan_dir_for_kontakt(dir, 6, false, &mut raw);
+    dedup_and_sort_kontakt(raw)
 }
 
 /// Lists discovered Kontakt `.nkm` rhythm packs (and `.nki` instruments) in user directories.
