@@ -225,6 +225,13 @@ export class WebEngineAdapter {
           } else if (msg.type === "init_error") {
             window.clearTimeout(timeout);
             reject(new Error(String(msg.error)));
+          } else if (msg.type === "note_state") {
+            if (this.cachedTelemetry) {
+              this.cachedTelemetry = {
+                ...this.cachedTelemetry,
+                active_notes: Array.isArray(msg.active_notes) ? (msg.active_notes as number[]) : [],
+              };
+            }
           } else if (msg.type === "meters") {
             if (this.cachedTelemetry) {
               this.cachedTelemetry = {
@@ -234,10 +241,16 @@ export class WebEngineAdapter {
                 rms_l: msg.rms_l,
                 rms_r: msg.rms_r,
                 active_voices: msg.active_voices,
+                active_notes: Array.isArray(msg.active_notes)
+                  ? (msg.active_notes as number[])
+                  : this.cachedTelemetry.active_notes,
                 buffer_size: msg.buffer_size,
                 sample_rate: msg.sample_rate,
                 latency_ms: msg.latency_ms,
               };
+            }
+            if (msg.arranger) {
+              this.cachedArranger = msg.arranger as MusicPackageSummary;
             }
           } else if (msg.type === "telemetry") {
             this.cachedTelemetry = msg.telemetry as EngineTelemetry;

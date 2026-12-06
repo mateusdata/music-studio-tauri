@@ -31,6 +31,8 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
   private engine: WasmStudioEngine | null = null;
   private wasmMemory: WebAssembly.Memory | null = null;
   private framesSinceMeters = 0;
+  private heldNotes = new Set<number>();
+  private arrangerDirty = false;
   private cachedMemBuf: ArrayBufferLike | null = null;
   private cachedPtrL = 0;
   private cachedPtrR = 0;
@@ -43,6 +45,29 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (event: MessageEvent<RpcMessage>) => {
       this.handleMessage(event.data);
     };
+  }
+
+  private emitNoteState(): void {
+    this.arrangerDirty = true;
+    this.port.postMessage({
+      type: "note_state",
+      active_notes: Array.from(this.heldNotes),
+    });
+  }
+
+  private trackMidiShort(status: number, d1: number, d2: number): void {
+    const kind = status & 0xf0;
+    if (kind === 0x90) {
+      if (d2 > 0) this.heldNotes.add(d1 & 0x7f);
+      else this.heldNotes.delete(d1 & 0x7f);
+      this.emitNoteState();
+    } else if (kind === 0x80) {
+      this.heldNotes.delete(d1 & 0x7f);
+      this.emitNoteState();
+    } else if (kind === 0xb0 && (d1 === 120 || d1 === 123)) {
+      this.heldNotes.clear();
+      this.emitNoteState();
+    }
   }
 
   private handleMessage(msg: RpcMessage): void {
@@ -82,21 +107,32 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
     switch (msg.type) {
       case "note_on":
         eng.note_on(msg.note, msg.velocity);
+        if (msg.velocity > 0) this.heldNotes.add(msg.note & 0x7f);
+        else this.heldNotes.delete(msg.note & 0x7f);
+        this.emitNoteState();
         return;
       case "note_off":
         eng.note_off(msg.note);
+        this.heldNotes.delete(msg.note & 0x7f);
+        this.emitNoteState();
         return;
       case "all_notes_off":
         eng.all_notes_off();
+        this.heldNotes.clear();
+        this.emitNoteState();
         return;
       case "set_pedal":
         eng.set_pedal(msg.pedal, msg.value);
         return;
       case "midi_short":
         eng.process_midi_short(msg.status, msg.d1, msg.d2);
+        this.trackMidiShort(msg.status, msg.d1, msg.d2);
         return;
       case "midi_bytes":
         eng.process_midi_bytes(msg.bytes);
+        if (msg.bytes.length >= 2) {
+          this.trackMidiShort(msg.bytes[0], msg.bytes[1], msg.bytes[2] ?? 0);
+        }
         return;
       case "rpc":
         this.handleRpc(eng, msg.id, msg.method, msg.args ?? {});
@@ -365,6 +401,8 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
       this.framesSinceMeters = 0;
       const sr = this.engine.sample_rate();
       const buf = this.engine.buffer_size();
+      const arranger = this.arrangerDirty ? JSON.parse(this.engine.arranger_state_json()) : undefined;
+      this.arrangerDirty = false;
       this.port.postMessage({
         type: "meters",
         peak_l: this.engine.peak_l(),
@@ -372,9 +410,11 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
         rms_l: this.engine.rms_l(),
         rms_r: this.engine.rms_r(),
         active_voices: this.engine.active_voices(),
+        active_notes: Array.from(this.heldNotes),
         buffer_size: buf,
         sample_rate: sr,
         latency_ms: sr > 0 ? (buf / sr) * 1000 : 0,
+        arranger,
       });
     }
     return true;
