@@ -345,6 +345,9 @@ export function App() {
         if (!alive || revision !== bufferRevision.current) return;
         setTelemetry(t);
         if (t.requested_buffer_size !== undefined) setBufferSize(t.requested_buffer_size);
+        if (!midiEdited.current && t.midi_connected && t.midi_port_name) {
+          setSelectedMidiPort((prev) => (prev === t.midi_port_name ? prev : t.midi_port_name!));
+        }
       }).catch((err) => startupError("áudio", err))
         .finally(() => { telemetryPending = false; });
     };

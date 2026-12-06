@@ -166,6 +166,10 @@ export class WebEngineAdapter {
         this.midiPortName = portName;
       },
     );
+    const savedPort = readStoredMidiPort();
+    if (savedPort) {
+      void this.midi.restorePort(savedPort);
+    }
   }
 
   private attachUnlockGesture(): void {
@@ -173,6 +177,12 @@ export class WebEngineAdapter {
     this.gestureAttached = true;
     const unlock = () => {
       this.resumeAudio().catch(() => {});
+      if (!this.midiConnected) {
+        const savedPort = readStoredMidiPort();
+        if (savedPort) {
+          void this.midi.restorePort(savedPort);
+        }
+      }
     };
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
@@ -498,7 +508,14 @@ export class WebEngineAdapter {
   }
 
   async listMidiDevices(): Promise<MidiPortInfo[]> {
-    return this.midi.listDevices();
+    const ports = await this.midi.listDevices();
+    if (!this.midiConnected) {
+      const savedPort = readStoredMidiPort();
+      if (savedPort) {
+        void this.midi.restorePort(savedPort);
+      }
+    }
+    return ports;
   }
 
   async connectMidiDevice(portName: string): Promise<string> {
