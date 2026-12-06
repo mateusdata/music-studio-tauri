@@ -92,5 +92,5 @@ pub fn run() {
             commands::pick_kontakt_folder_dialog,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Piano Tect Tauri application");
+        .expect("error while running Piangutec application");
 }

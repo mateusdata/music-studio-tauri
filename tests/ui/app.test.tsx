@@ -283,7 +283,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Music Studio Tauri Arranger App UI", () => {
+describe("Piangutec Arranger App UI", () => {
   it("edits velocity without touching other MIDI settings and saves after queued writes", async () => {
     setupTauriStateMocks([], buildMockArrangerState());
     const snapshot = buildMockSnapshot();
@@ -311,7 +311,7 @@ describe("Music Studio Tauri Arranger App UI", () => {
   it("renders slim arranger header, searchable selectors, LCD screen, quick chords, and virtual keyboard in preview mode", () => {
     render(<App />);
 
-    expect(screen.getByLabelText("Music Studio Tauri")).toBeInTheDocument();
+    expect(screen.getByLabelText("Piangutec")).toBeInTheDocument();
     expect(screen.getByLabelText("Music Package Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Style Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Upper 1 Instrument")).toBeInTheDocument();
@@ -1282,8 +1282,8 @@ describe("Modo Kontakt", () => {
     await waitFor(() => expect(listKontakt).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(loadKontakt).toHaveBeenCalledWith(kontaktPack.file_path));
     expect(kontaktBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Importar um Kontakt" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Importar múltiplos Kontakt" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar um kit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar múltiplos kits" })).toBeInTheDocument();
   });
 
   it("closes menus when clicking outside or opening another menu", async () => {

@@ -143,7 +143,7 @@ export function ArrangerTopbar({
         return {
           value: pkg.file_path,
           label: pkg.file_name,
-          sublabel: parentFolder || (pkg.version ? `[${pkg.version}]` : "[Kontakt]"),
+          sublabel: parentFolder || (pkg.version ? `[${pkg.version}]` : "[NKM/NKI]"),
           searchText: pkg.file_path,
         };
       });
@@ -215,8 +215,8 @@ export function ArrangerTopbar({
   return (
     <header className="topbar">
       <div className="topbar-start-group">
-        <div className="brand-badge" title="Music Studio Tauri" aria-label="Music Studio Tauri">
-          MS
+        <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
+          PT
         </div>
 
         <details
@@ -238,20 +238,20 @@ export function ArrangerTopbar({
                 <button
                   type="button"
                   className="btn btn-kontakt"
-                  aria-label="Importar um Kontakt"
+                  aria-label="Importar um kit"
                   onClick={onPickKontaktDialog}
-                  title="Importar pasta de um ritmo Kontakt"
+                  title="Importar pasta de um kit (.nkm / .nki)"
                 >
-                  <FolderOpen size={13} /> Importar um Kontakt
+                  <FolderOpen size={13} /> Importar um kit
                 </button>
                 <button
                   type="button"
                   className="btn btn-kontakt"
-                  aria-label="Importar múltiplos Kontakt"
+                  aria-label="Importar múltiplos kits"
                   onClick={onPickKontaktFolderDialog}
-                  title="Importar pasta contendo várias pastas de ritmos Kontakt"
+                  title="Importar pasta contendo várias pastas de kits (.nkm / .nki)"
                 >
-                  <FolderOpen size={13} /> Importar múltiplos Kontakt
+                  <FolderOpen size={13} /> Importar múltiplos kits
                 </button>
               </>
             ) : (
@@ -428,11 +428,11 @@ export function ArrangerTopbar({
         )}
 
         <SearchableSelect
-          ariaLabel={isKontaktMode ? "Kontakt Package Selector" : "Music Package Selector"}
+          ariaLabel={isKontaktMode ? "Kit Package Selector" : "Music Package Selector"}
           value={activePackagePath}
           onChange={isKontaktMode ? onLoadKontaktPackage : onLoadPackage}
           searchPlaceholder={
-            isKontaktMode ? "Pesquisar ritmo Kontakt..." : "Pesquisar pacote .Music..."
+            isKontaktMode ? "Pesquisar kit (.nkm / .nki)..." : "Pesquisar pacote .Music..."
           }
           options={packageOptions}
         />

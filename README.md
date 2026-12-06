@@ -1,4 +1,4 @@
-# Piano Tect Tauri
+# Piangutec
 
 Software de piano virtual profissional baseado em modelagem física em Rust, Tauri 2, React e TypeScript, projetado para Linux (PipeWire/ALSA/JACK) com paridade funcional progressiva com o Pianoteq 9.3.1 através de implementação própria e verificável.
 

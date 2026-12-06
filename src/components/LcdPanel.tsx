@@ -46,7 +46,7 @@ function getFormatPillInfo(arranger: MusicPackageSummary): {
     return { label: "YAMAHA .STY", isSty: true };
   }
   return {
-    label: arranger.version ? `MUSIC STUDIO v${arranger.version}` : "MUSIC STUDIO",
+    label: arranger.version ? `PIANGUTEC v${arranger.version}` : "PIANGUTEC",
     isSty: false,
   };
 }

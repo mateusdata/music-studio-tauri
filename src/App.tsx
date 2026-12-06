@@ -207,7 +207,7 @@ function mergePackageEntry(
       file_name: summary.file_name,
       file_path: summary.file_path,
       size_mb: 0,
-      version: summary.version || (format === "sty" ? "STY" : format === "kontakt" ? "Kontakt" : ""),
+      version: summary.version || (format === "sty" ? "STY" : format === "kontakt" ? "NKM/NKI" : ""),
       format,
     },
     ...prev,
@@ -234,7 +234,7 @@ export function App() {
             file_name: "FORRO BOYS.nkm",
             file_path: "preview://FORRO BOYS.nkm",
             size_mb: 0.1,
-            version: "Kontakt + STY",
+            version: "NKM + STY",
             format: "kontakt",
           },
         ],
@@ -491,10 +491,10 @@ export function App() {
         file_path: filePath,
         source_format: "kontakt",
       }));
-      setStatusMsg(`Modo Kontakt (preview): ${name}`);
+      setStatusMsg(`Kit (preview): ${name}`);
       return;
     }
-    setStatusMsg("Carregando pacote Kontakt (.nkm / .ncw + .STY)...");
+    setStatusMsg("Carregando kit (.nkm / .ncw + .STY)...");
     try {
       const nextState = await engineClient.loadKontaktPackage(filePath);
       arrangerRevision.current++;
@@ -503,24 +503,24 @@ export function App() {
         setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
       }
       setStatusMsg(
-        `Modo Kontakt: ${nextState.file_name} (${nextState.instruments.length} timbres, ${nextState.styles.length} ritmo(s))`,
+        `Kit carregado: ${nextState.file_name} (${nextState.instruments.length} timbres, ${nextState.styles.length} ritmo(s))`,
       );
     } catch (err) {
-      setStatusMsg(`Falha ao carregar pacote Kontakt: ${String(err)}`);
+      setStatusMsg(`Falha ao carregar kit: ${String(err)}`);
     }
   }, [importedKontaktFolder]);
 
   const handlePickKontaktDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador Kontakt disponível no aplicativo desktop Tauri");
+      setStatusMsg("Importador disponível no Piangutec");
       return;
     }
     arrangerRevision.current++;
-    setStatusMsg("Selecionando pasta de um ritmo Kontakt...");
+    setStatusMsg("Selecionando pasta de um kit (.nkm / .nki)...");
     try {
       const result = await engineClient.pickKontaktDialog();
       if (!result) {
-        setStatusMsg("Importação Kontakt cancelada.");
+        setStatusMsg("Importação cancelada.");
         return;
       }
       arrangerRevision.current++;
@@ -532,24 +532,24 @@ export function App() {
       });
       setArranger(result.summary);
       setStatusMsg(
-        `Modo Kontakt: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
+        `Kit carregado: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
       );
     } catch (err) {
-      setStatusMsg(`Falha ao importar pasta Kontakt: ${String(err)}`);
+      setStatusMsg(`Falha ao importar pasta: ${String(err)}`);
     }
   }, []);
 
   const handlePickKontaktFolderDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador de pasta Kontakt disponível no aplicativo desktop Tauri");
+      setStatusMsg("Importador de pasta disponível no Piangutec");
       return;
     }
     arrangerRevision.current++;
-    setStatusMsg("Selecionando pasta de pacotes Kontakt...");
+    setStatusMsg("Selecionando pasta de kits (.nkm / .nki)...");
     try {
       const result = await engineClient.pickKontaktFolderDialog();
       if (!result) {
-        setStatusMsg("Seleção de pasta Kontakt cancelada.");
+        setStatusMsg("Seleção de pasta cancelada.");
         return;
       }
       arrangerRevision.current++;
@@ -561,10 +561,10 @@ export function App() {
       });
       setArranger(result.summary);
       setStatusMsg(
-        `Pasta Kontakt carregada: ${result.folder_name} (${result.entries.length} pacote(s))`,
+        `Pasta carregada: ${result.folder_name} (${result.entries.length} kit(s))`,
       );
     } catch (err) {
-      setStatusMsg(`Falha ao carregar pasta Kontakt: ${String(err)}`);
+      setStatusMsg(`Falha ao carregar pasta: ${String(err)}`);
     }
   }, []);
 
@@ -592,17 +592,17 @@ export function App() {
           }
           return;
         }
-        setStatusMsg("Ativando Modo Kontakt...");
+        setStatusMsg("Carregando kits (.nkm / .nki)...");
         try {
           const list = await engineClient.listKontaktPackages();
           setKontaktPackages(list);
           if (list.length > 0) {
             await handleLoadKontaktPackage(list[0].file_path);
           } else {
-            setStatusMsg("Nenhum pacote Kontakt encontrado. Clique em 'Importar Kontakt'.");
+            setStatusMsg("Nenhum kit encontrado. Clique em 'Importar um kit'.");
           }
         } catch (err) {
-          setStatusMsg(`Falha ao listar pacotes Kontakt: ${String(err)}`);
+          setStatusMsg(`Falha ao listar kits: ${String(err)}`);
         }
       } else {
         setAppMode("music_studio");
@@ -1170,7 +1170,7 @@ export function App() {
       if (!importedKontaktFolder) return;
       setImportedKontaktFolder(null);
       await restoreMappedLibraryForMode("kontakt");
-      setStatusMsg("Pasta Kontakt limpa. Biblioteca mapeada restaurada.");
+      setStatusMsg("Pasta limpa. Biblioteca mapeada restaurada.");
     } else {
       if (!importedMusicFolder) return;
       setImportedMusicFolder(null);

@@ -220,7 +220,7 @@ pub async fn pick_music_package_dialog(
         .arg("--title=Selecionar Ritmo / Pacote .Music ou .STY")
         .arg(format!("--filename={}", default_dir))
         .arg("--file-filter=Ritmos (*.Music *.Template *.sty *.prs *.sst *.bcs) | *.Music *.music *.Template *.template *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
-        .arg("--file-filter=Music Studio (*.Music *.Template) | *.Music *.music *.Template *.template")
+        .arg("--file-filter=Piangutec (*.Music *.Template) | *.Music *.music *.Template *.template")
         .arg("--file-filter=Yamaha Style (*.sty *.prs *.sst *.bcs) | *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
         .arg("--file-filter=Todos os arquivos | *")
         .output()
@@ -426,7 +426,7 @@ pub async fn pick_instrument_dialog(
             .arg("--separator=\n")
             .arg("--title=Selecionar Timbre (.Instrument)")
             .arg(format!("--filename={}", default_dir))
-            .arg("--file-filter=Music Studio Instrument (*.Instrument) | *.Instrument *.instrument")
+            .arg("--file-filter=Piangutec Instrument (*.Instrument) | *.Instrument *.instrument")
             .arg("--file-filter=Todos os arquivos | *")
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {}", e))?;
@@ -738,7 +738,7 @@ pub async fn load_kontakt_package(
         engine.load_kontakt_package(&PathBuf::from(path))
     })
     .await
-    .map_err(|e| format!("Falha ao carregar pacote Kontakt: {e}"))?
+    .map_err(|e| format!("Falha ao carregar kit (.nkm / .nki): {e}"))?
 }
 
 fn default_kontakt_dialog_dir() -> String {
@@ -766,7 +766,7 @@ fn load_first_valid_kontakt(
             }
         }
     }
-    Err(first_err.unwrap_or_else(|| "Falha ao carregar pacotes Kontakt da pasta".to_string()))
+    Err(first_err.unwrap_or_else(|| "Falha ao carregar kits da pasta".to_string()))
 }
 
 #[tauri::command]
@@ -779,7 +779,7 @@ pub async fn pick_kontakt_dialog(
         let output = std::process::Command::new("/usr/bin/zenity")
             .arg("--file-selection")
             .arg("--directory")
-            .arg("--title=Importar um Ritmo Kontakt (Selecionar Pasta)")
+            .arg("--title=Importar um Kit (.nkm / .nki) — Selecionar Pasta")
             .arg(format!("--filename={default_dir}"))
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
@@ -794,7 +794,7 @@ pub async fn pick_kontakt_dialog(
         let entries = crate::kontakt::list_single_kontakt_folder_packages(Path::new(&chosen_dir));
         if entries.is_empty() {
             return Err(format!(
-                "Nenhum pacote Kontakt (.nkm / .nki) encontrado em '{}'",
+                "Nenhum kit (.nkm / .nki) encontrado em '{}'",
                 chosen_dir
             ));
         }
@@ -820,7 +820,7 @@ pub async fn pick_kontakt_folder_dialog(
         let output = std::process::Command::new("/usr/bin/zenity")
             .arg("--file-selection")
             .arg("--directory")
-            .arg("--title=Importar Múltiplos Ritmos Kontakt (Pasta Principal)")
+            .arg("--title=Importar Múltiplos Kits (.nkm / .nki) — Pasta Principal")
             .arg(format!("--filename={default_dir}"))
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
@@ -835,7 +835,7 @@ pub async fn pick_kontakt_folder_dialog(
         let entries = crate::kontakt::list_single_kontakt_folder_packages(Path::new(&chosen_dir));
         if entries.is_empty() {
             return Err(format!(
-                "Nenhum pacote Kontakt (.nkm / .nki) encontrado em '{}'",
+                "Nenhum kit (.nkm / .nki) encontrado em '{}'",
                 chosen_dir
             ));
         }

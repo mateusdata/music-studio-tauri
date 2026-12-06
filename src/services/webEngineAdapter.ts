@@ -619,10 +619,10 @@ export class WebEngineAdapter {
 
     const bundles = discoverKontaktBundlesInFiles(files);
     if (bundles.length === 0) {
-      throw new Error("Nenhum pacote Kontakt (.nkm / .nki) encontrado na pasta selecionada.");
+      throw new Error("Nenhum kit (.nkm / .nki) encontrado na pasta selecionada.");
     }
 
-    const folderName = extractRootFolderName(files, "Pasta Kontakt");
+    const folderName = extractRootFolderName(files, "Pasta de kits");
     const entries: MusicPackageEntry[] = [];
     for (const bundle of bundles) {
       const ref = `web://kontakt/${bundle.nkmRelPath}`;
@@ -636,7 +636,7 @@ export class WebEngineAdapter {
         file_name: bundle.nkmFile.name,
         file_path: ref,
         size_mb: bundle.nkmFile.size / (1024 * 1024),
-        version: bundle.styleFiles.length > 0 ? "Kontakt Multi + STY" : "Kontakt",
+        version: bundle.styleFiles.length > 0 ? "NKM + STY" : "NKM/NKI",
         format: "kontakt",
       });
     }
@@ -652,7 +652,7 @@ export class WebEngineAdapter {
       }
     }
     if (!summary) {
-      throw firstErr ?? new Error("Falha ao carregar os pacotes Kontakt da pasta.");
+      throw firstErr ?? new Error("Falha ao carregar os kits da pasta.");
     }
 
     return {
