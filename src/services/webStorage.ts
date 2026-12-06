@@ -1,9 +1,11 @@
-import type { EngineParams, MidiConfig, MusicPackageSummary, PresetData } from "../types/engine";
+import type { DiscoveredKontaktBundle } from "./webFilePickers";
+import type { EngineParams, ImportedFolderResult, MidiConfig, MusicPackageSummary, PresetData } from "../types/engine";
 
 const DB_NAME = "music-studio-web-v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_CONFIG = "config";
 const STORE_ASSETS = "assets";
+const STORE_FOLDERS = "imported-folders";
 const CONFIG_KEY = "current-setup";
 
 export interface SavedWebConfiguration {
@@ -30,6 +32,21 @@ export interface StoredWebAsset {
   saved_at: string;
 }
 
+export type WebFolderMode = "music_studio" | "kontakt";
+
+export type StoredWebEntry =
+  | { kind: "music"; fileName: string; filePath: string; file?: File; bytes?: ArrayBuffer }
+  | { kind: "sty"; fileName: string; filePath: string; files: File[] }
+  | { kind: "kontakt"; fileName: string; filePath: string; bundle: DiscoveredKontaktBundle };
+
+export interface SavedWebFolder extends Pick<ImportedFolderResult, "folder_path" | "folder_name" | "entries"> {
+  mode: WebFolderMode;
+  files: StoredWebEntry[];
+  activePath: string;
+  soundfontRef?: string;
+  savedAt: number;
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
@@ -45,8 +62,15 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_ASSETS)) {
         db.createObjectStore(STORE_ASSETS, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(STORE_FOLDERS)) {
+        db.createObjectStore(STORE_FOLDERS, { keyPath: "mode" });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error ?? new Error("Falha ao abrir IndexedDB."));
   });
 }
@@ -153,6 +177,60 @@ export async function getWebAsset(id: string): Promise<StoredWebAsset | null> {
       const req = tx.objectStore(STORE_ASSETS).get(id);
       req.onsuccess = () => resolve((req.result as StoredWebAsset | undefined) ?? null);
       req.onerror = () => reject(req.error ?? new Error("Falha ao ler asset do IndexedDB."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function accessWebFolders<T>(
+  mode: IDBTransactionMode,
+  request: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await openDb();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE_FOLDERS, mode);
+      const result = request(tx.objectStore(STORE_FOLDERS));
+      tx.oncomplete = () => resolve(result.result);
+      tx.onabort = () => reject(tx.error ?? new Error("Falha ao acessar pastas importadas."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function loadWebFolders(): Promise<SavedWebFolder[]> {
+  return accessWebFolders("readonly", (store) => store.getAll());
+}
+
+export async function saveWebFolder(folder: SavedWebFolder): Promise<void> {
+  await accessWebFolders("readwrite", (store) => store.put(folder));
+}
+
+export async function deleteWebFolders(
+  mode: WebFolderMode | undefined,
+  removedPaths: ReadonlySet<string>,
+): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_FOLDERS, STORE_CONFIG], "readwrite");
+      const folders = tx.objectStore(STORE_FOLDERS);
+      if (mode) folders.delete(mode);
+      else folders.clear();
+
+      // Older versions could save an imported .Music as part of the setup.
+      const config = tx.objectStore(STORE_CONFIG);
+      const request = config.get(CONFIG_KEY);
+      request.onsuccess = () => {
+        const saved = request.result as SavedWebConfiguration | undefined;
+        if (saved?.active_package_ref && removedPaths.has(saved.active_package_ref)) {
+          config.put({ ...saved, active_package_ref: null }, CONFIG_KEY);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("Falha ao limpar pastas importadas."));
     });
   } finally {
     db.close();

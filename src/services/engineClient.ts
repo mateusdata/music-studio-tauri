@@ -14,6 +14,7 @@ import type {
   PresetData,
 } from "../types/engine";
 import { WebEngineAdapter } from "./webEngineAdapter";
+import type { WebFolderMode } from "./webStorage";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -167,6 +168,18 @@ export const engineClient = {
   async pickMusicPackageDialog(): Promise<MusicPackageSummary | null> {
     if (this.isTauri()) return invoke<MusicPackageSummary | null>("pick_music_package_dialog");
     return getWebAdapter().pickMusicPackageDialog();
+  },
+
+  restoreWebImportedFolders() {
+    return getWebAdapter().restoreImportedFolders();
+  },
+
+  clearWebImportedFolders(mode?: WebFolderMode) {
+    return getWebAdapter().clearImportedFolders(mode);
+  },
+
+  unloadWebArrangerPackage() {
+    return getWebAdapter().unloadArrangerPackage();
   },
 
   async pickMusicFolderDialog(): Promise<ImportedFolderResult | null> {

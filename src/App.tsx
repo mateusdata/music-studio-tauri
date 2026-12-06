@@ -13,6 +13,7 @@ import type {
   EngineTelemetry,
   MidiConfig,
   MidiPortInfo,
+  ImportedFolderResult,
   MusicPackageEntry,
   MusicPackageSummary,
 } from "./types/engine";
@@ -220,6 +221,10 @@ interface ImportedFolderState {
   packages: MusicPackageEntry[];
 }
 
+function importedFolderState(result: Pick<ImportedFolderResult, "folder_path" | "folder_name" | "entries">): ImportedFolderState {
+  return { folderPath: result.folder_path, folderName: result.folder_name, packages: result.entries };
+}
+
 export function App() {
   const [appMode, setAppMode] = useState<StudioAppMode>("music_studio");
   const [packages, setPackages] = useState<MusicPackageEntry[]>(() =>
@@ -301,6 +306,21 @@ export function App() {
         ...current, ...pkgs.filter((pkg) => !current.some((p) => p.file_path === pkg.file_path)),
       ]);
     }).catch((err) => startupError("biblioteca", err));
+    if (engineClient.isWebRuntime()) {
+      engineClient.restoreWebImportedFolders().then(({ folders, activeMode, summary, error }) => {
+        if (!alive) return;
+        for (const folder of folders) {
+          const setFolder = folder.mode === "kontakt" ? setImportedKontaktFolder : setImportedMusicFolder;
+          setFolder(importedFolderState(folder));
+        }
+        if (activeMode) setAppMode(activeMode);
+        if (summary) {
+          arrangerRevision.current++;
+          setArranger(summary);
+        }
+        if (error) startupError("ritmos da pasta importada", error);
+      }).catch((err) => startupError("pastas importadas", err));
+    }
     const refreshSnapshot = () => {
       if (snapshotPending) return;
       snapshotPending = true;
@@ -525,11 +545,8 @@ export function App() {
       }
       arrangerRevision.current++;
       setAppMode("kontakt");
-      setImportedKontaktFolder({
-        folderPath: result.folder_path,
-        folderName: result.folder_name,
-        packages: result.entries,
-      });
+      setImportedKontaktFolder(importedFolderState(result));
+      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
         `Kit carregado: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
@@ -554,11 +571,8 @@ export function App() {
       }
       arrangerRevision.current++;
       setAppMode("kontakt");
-      setImportedKontaktFolder({
-        folderPath: result.folder_path,
-        folderName: result.folder_name,
-        packages: result.entries,
-      });
+      setImportedKontaktFolder(importedFolderState(result));
+      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
         `Pasta carregada: ${result.folder_name} (${result.entries.length} kit(s))`,
@@ -571,6 +585,12 @@ export function App() {
   const handleSwitchMode = useCallback(
     async (nextMode: StudioAppMode) => {
       if (nextMode === appMode) return;
+      const unloadWebPackage = async () => {
+        if (!engineClient.isWebRuntime()) return;
+        const summary = await engineClient.unloadWebArrangerPackage();
+        arrangerRevision.current++;
+        setArranger(summary);
+      };
       if (nextMode === "kontakt") {
         if (arranger.file_path && arranger.source_format !== "kontakt" && !importedMusicFolder) {
           lastMusicPackagePath.current = arranger.file_path;
@@ -599,6 +619,7 @@ export function App() {
           if (list.length > 0) {
             await handleLoadKontaktPackage(list[0].file_path);
           } else {
+            await unloadWebPackage();
             setStatusMsg("Nenhum kit encontrado. Clique em 'Importar um kit'.");
           }
         } catch (err) {
@@ -612,6 +633,12 @@ export function App() {
           packages[0]?.file_path;
         if (restorePath) {
           await handleLoadPackage(restorePath, false);
+        } else {
+          try {
+            await unloadWebPackage();
+          } catch (err) {
+            setStatusMsg(`Falha ao voltar ao Music Studio: ${String(err)}`);
+          }
         }
       }
     },
@@ -668,11 +695,8 @@ export function App() {
         return;
       }
       arrangerRevision.current++;
-      setImportedMusicFolder({
-        folderPath: result.folder_path,
-        folderName: result.folder_name,
-        packages: result.entries,
-      });
+      setImportedMusicFolder(importedFolderState(result));
+      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
         `Pasta .Music carregada: ${result.folder_name} (${result.entries.length} ritmo(s))`,
@@ -723,11 +747,8 @@ export function App() {
         return;
       }
       arrangerRevision.current++;
-      setImportedMusicFolder({
-        folderPath: result.folder_path,
-        folderName: result.folder_name,
-        packages: result.entries,
-      });
+      setImportedMusicFolder(importedFolderState(result));
+      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       const sfInfo = result.summary.soundfont_name ? ` • SF2: ${result.summary.soundfont_name}` : "";
       setStatusMsg(
@@ -804,7 +825,8 @@ export function App() {
       setBufferSize(nextSize);
       return;
     }
-    setBufferSize(nextSize);
+    const isWeb = engineClient.isWebRuntime();
+    if (!isWeb) setBufferSize(nextSize);
     bufferPending.current = true;
     bufferRevision.current++;
     setBufferBusy(true);
@@ -812,9 +834,20 @@ export function App() {
       const nextTelemetry = await engineClient.setAudioBufferSize(nextSize);
       setTelemetry(nextTelemetry);
       setBufferSize(nextTelemetry.requested_buffer_size ?? nextSize);
+      if (isWeb) {
+        if (nextTelemetry.web_audio_buffer?.pending_reload) {
+          setStatusMsg(`Bloco de ${nextSize} amostras selecionado. Use “Aplicar ao recarregar” para mudar o áudio.`);
+        }
+        return;
+      }
       setStatusMsg(`Buffer estrito aceito pelo backend: ${nextSize} frames. Sem tamanho alternativo; o callback observado e a estimativa de saída são mostrados separadamente.`);
 
     } catch (err) {
+      if (isWeb) {
+        setStatusMsg(`Falha ao salvar a escolha de buffer: ${String(err)}`);
+        setLogsOpen(true);
+        return;
+      }
       setTelemetry((current) => current ? { ...current, requested_buffer_size: nextSize, buffer_size: 0, latency_ms: 0, output_latency_ms: null, audio_active: false } : current);
       setStatusMsg(`Falha ao configurar buffer estrito ${nextSize}: ${String(err)}. Nenhum buffer alternativo foi solicitado.`);
       setLogsOpen(true);
@@ -1079,6 +1112,8 @@ export function App() {
       if (portName) {
         const msg = await engineClient.connectMidiDevice(portName);
         setStatusMsg(`MIDI conectado: ${msg}`);
+      } else if (engineClient.isWebRuntime()) {
+        await engineClient.connectMidiDevice("");
       } else {
         await engineClient.updateMidiConfig(next);
       }
@@ -1155,8 +1190,9 @@ export function App() {
           await handleLoadKontaktPackage(list[0].file_path);
         }
       } else {
-        const mappedMatch = packages.find((p) => p.file_path === lastMusicPackagePath.current);
-        const restorePath = mappedMatch?.file_path || packages[0]?.file_path;
+        const list = engineClient.isWebRuntime() ? await engineClient.listMusicPackages() : packages;
+        const mappedMatch = list.find((p) => p.file_path === lastMusicPackagePath.current);
+        const restorePath = mappedMatch?.file_path || list[0]?.file_path;
         if (restorePath) {
           await handleLoadPackage(restorePath, false);
         }
@@ -1166,18 +1202,26 @@ export function App() {
   );
 
   const handleClearImportedFolder = useCallback(async () => {
-    if (appMode === "kontakt") {
-      if (!importedKontaktFolder) return;
-      setImportedKontaktFolder(null);
-      await restoreMappedLibraryForMode("kontakt");
-      setStatusMsg("Pasta limpa. Biblioteca mapeada restaurada.");
-    } else {
-      if (!importedMusicFolder) return;
-      setImportedMusicFolder(null);
-      await restoreMappedLibraryForMode("music_studio");
-      setStatusMsg("Pasta importada limpa. Biblioteca mapeada restaurada.");
+    const isKontakt = appMode === "kontakt";
+    if (!(isKontakt ? importedKontaktFolder : importedMusicFolder)) return;
+    try {
+      if (engineClient.isWebRuntime()) {
+        const summary = await engineClient.clearWebImportedFolders(appMode);
+        if (summary) {
+          arrangerRevision.current++;
+          setArranger(summary);
+        }
+      }
+      if (isKontakt) setImportedKontaktFolder(null);
+      else setImportedMusicFolder(null);
+      await restoreMappedLibraryForMode(appMode);
+      setStatusMsg(isKontakt
+        ? "Pasta limpa. Biblioteca mapeada restaurada."
+        : "Pasta importada limpa. Biblioteca mapeada restaurada.");
+    } catch (err) {
+      setStatusMsg(`Falha ao limpar pasta importada: ${String(err)}`);
     }
-  }, [appMode, importedKontaktFolder, importedMusicFolder, restoreMappedLibraryForMode]);
+  }, [appMode, importedKontaktFolder, importedMusicFolder, restoreMappedLibraryForMode, setStatusMsg]);
 
   const handleClearConfiguration = () => {
     const hadImportedFolder = Boolean(importedMusicFolder || importedKontaktFolder);
@@ -1189,6 +1233,13 @@ export function App() {
       await engineClient.clearSavedConfiguration();
       const shouldRestoreCurrentMode =
         appMode === "kontakt" ? Boolean(importedKontaktFolder) : Boolean(importedMusicFolder);
+      if (engineClient.isWebRuntime() && hadImportedFolder) {
+        const summary = await engineClient.clearWebImportedFolders();
+        if (summary) {
+          arrangerRevision.current++;
+          setArranger(summary);
+        }
+      }
       setImportedMusicFolder(null);
       setImportedKontaktFolder(null);
       if (shouldRestoreCurrentMode) {

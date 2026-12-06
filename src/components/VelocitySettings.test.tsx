@@ -8,6 +8,18 @@ const config: MidiConfig = { selected_port: null, channel: 0, microtonal_multich
   cc_mappings: [] };
 
 describe("Velocity settings", () => {
+  it("closes from a click on the backdrop and keeps the modal open for clicks inside", () => {
+    const onClose = vi.fn();
+    render(<VelocitySettings config={config} onChange={vi.fn()} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog", { name: "Curva de velocidade" });
+
+    fireEvent.click(screen.getByRole("img"));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves original response until explicitly changed", () => {
     const onChange = vi.fn();
     render(<VelocitySettings config={config} onChange={onChange} onClose={vi.fn()} />);

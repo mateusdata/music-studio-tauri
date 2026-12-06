@@ -132,6 +132,8 @@ export function ArrangerTopbar({
   onMasterVolumeChange,
   onBufferSizeChange,
 }: ArrangerTopbarProps) {
+  const webBuffer = telemetry?.web_audio_buffer;
+  const observedWebBuffer = telemetry?.buffer_size || 128;
   const [formatFilter, setFormatFilter] = useState<LibraryFormatFilter>("music");
   const isKontaktMode = appMode === "kontakt";
 
@@ -411,7 +413,7 @@ export function ArrangerTopbar({
         {importedFolderName && (
           <div
             className={`imported-folder-chip ${isKontaktMode ? "imported-folder-chip-kontakt" : ""}`}
-            title={`Pasta importada (temporária): ${importedFolderPath ?? importedFolderName}`}
+            title={`Pasta importada: ${importedFolderPath ?? importedFolderName}`}
           >
             <FolderOpen size={12} />
             <span className="imported-folder-name">{importedFolderName}</span>
@@ -505,31 +507,33 @@ export function ArrangerTopbar({
         </div>
 
         <div className="meter-pill latency-pill">
-          {telemetry?.audio_backend?.startsWith("WebAudio") ? (
-            <select
-              aria-label="Audio Buffer Size"
-              className="studio-select studio-select-sm latency-select"
-              disabled
-              value={String(telemetry.buffer_size || 128)}
-              title="No navegador, o tamanho do bloco (quantum de 128 frames) é controlado automaticamente pelo Web Audio API (AudioWorklet)."
-            >
-              <option value={String(telemetry.buffer_size || 128)}>
-                {telemetry.buffer_size || 128} buf (Web)
-              </option>
-            </select>
-          ) : (
-            <select
-              aria-label="Audio Buffer Size"
-              className="studio-select studio-select-sm latency-select"
-              disabled={bufferBusy}
-              value={String(bufferSize)}
-              onChange={(e) => onBufferSizeChange(Number(e.target.value))}
-              title="Buffer estrito em frames: sem dobrar, arredondar ou tentar outro tamanho. Se rejeitado, a saída fica parada com erro nos Logs."
-            >
-              <option value="256">256 buf</option>
-              <option value="512">512 buf</option>
-              <option value="1024">1024 buf</option>
-            </select>
+          <select
+            aria-label="Audio Buffer Size"
+            className="studio-select studio-select-sm latency-select"
+            disabled={bufferBusy || webBuffer?.selectable === false}
+            value={String(webBuffer?.selectable === false ? observedWebBuffer : bufferSize)}
+            onChange={(e) => onBufferSizeChange(Number(e.target.value))}
+            title={webBuffer
+              ? webBuffer.selectable
+                ? `Bloco de renderização web em amostras. Em uso: ${observedWebBuffer}. Mudanças são aplicadas ao recarregar.`
+                : "Este navegador usa o tamanho de bloco padrão do Web Audio."
+              : "Buffer estrito em frames: sem dobrar, arredondar ou tentar outro tamanho. Se rejeitado, a saída fica parada com erro nos Logs."
+            }
+          >
+            {webBuffer?.selectable === false ? (
+              <option value={observedWebBuffer}>{observedWebBuffer} buf (Web)</option>
+            ) : (
+              <>
+                <option value="256">256 buf</option>
+                <option value="512">512 buf</option>
+                <option value="1024">1024 buf</option>
+              </>
+            )}
+          </select>
+          {webBuffer?.pending_reload && (
+            <button type="button" className="btn btn-xs" onClick={() => window.location.reload()}>
+              Aplicar ao recarregar
+            </button>
           )}
           <span className="latency-readout" title={`Duração do callback observado: ${telemetry?.buffer_size ?? 0} frames ÷ ${telemetry?.sample_rate ?? 0} Hz × 1000. Não mede latência total tecla → som. Detalhes em Opções → Logs.`}>
             {telemetry?.audio_active && telemetry.buffer_size > 0 && telemetry.sample_rate > 0 ? `${(telemetry.buffer_size / telemetry.sample_rate * 1000).toFixed(1)} ms` : "— ms"}

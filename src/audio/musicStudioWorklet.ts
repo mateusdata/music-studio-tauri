@@ -30,7 +30,7 @@ type RpcMessage =
 class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
   private engine: WasmStudioEngine | null = null;
   private wasmMemory: WebAssembly.Memory | null = null;
-  private blockCounter = 0;
+  private framesSinceMeters = 0;
   private cachedMemBuf: ArrayBufferLike | null = null;
   private cachedPtrL = 0;
   private cachedPtrR = 0;
@@ -252,6 +252,9 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
         case "restore_arranger_state":
           result = JSON.parse(eng.restore_arranger_state_json(JSON.stringify(args.summary)));
           break;
+        case "unload_arranger_package":
+          result = JSON.parse(eng.unload_arranger_package());
+          break;
         case "load_music_package_bytes":
           result = JSON.parse(
             eng.load_music_package_bytes(
@@ -357,9 +360,9 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
       outR.set(this.cachedViewR);
     }
 
-    this.blockCounter++;
-    if (this.blockCounter >= 24) {
-      this.blockCounter = 0;
+    this.framesSinceMeters += frames;
+    if (this.framesSinceMeters >= sampleRate * 0.064) {
+      this.framesSinceMeters = 0;
       const sr = this.engine.sample_rate();
       const buf = this.engine.buffer_size();
       this.port.postMessage({

@@ -334,6 +334,11 @@ impl WasmStudioEngine {
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    pub fn unload_arranger_package(&mut self) -> String {
+        serde_json::to_string(&self.inner.unload_arranger_package())
+            .unwrap_or_else(|_| "{}".to_string())
+    }
+
     pub fn load_music_package_bytes(
         &mut self,
         file_name: &str,

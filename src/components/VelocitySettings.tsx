@@ -36,7 +36,15 @@ export function VelocitySettings({ config, onChange, onClose }: {
     onChange(velocityCurveFor(next, nodes, fixed));
   };
   return (
-    <div className="velocity-settings-backdrop" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <div
+      className="velocity-settings-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
       <section className="velocity-settings" role="dialog" aria-modal="true" aria-label="Curva de velocidade">
         <div className="panel-title"><span>Curva de velocidade</span><button autoFocus type="button" className="btn btn-xs" onClick={onClose} aria-label="Fechar curva de velocidade">Fechar</button></div>
         <p>Lo / Mid / Hi representam toque suave, médio e forte — não são graves, médios e agudos de EQ.</p>

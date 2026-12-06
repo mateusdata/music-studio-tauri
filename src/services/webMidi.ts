@@ -14,6 +14,8 @@ interface WebMidiAccessLike {
 
 export class WebMidiController {
   private access: WebMidiAccessLike | null = null;
+  private accessRequest: Promise<WebMidiAccessLike | null> | null = null;
+  private preferredPortName: string | null = null;
   private activeInput: WebMidiInputLike | null = null;
   private activePortName: string | null = null;
   private onBytes: (bytes: Uint8Array) => void;
@@ -30,6 +32,13 @@ export class WebMidiController {
 
   private async ensureAccess(): Promise<WebMidiAccessLike | null> {
     if (this.access) return this.access;
+    this.accessRequest ??= this.requestAccess().finally(() => {
+      this.accessRequest = null;
+    });
+    return this.accessRequest;
+  }
+
+  private async requestAccess(): Promise<WebMidiAccessLike | null> {
     const nav = typeof navigator !== "undefined" ? (navigator as unknown as {
       requestMIDIAccess?: (opts?: { sysex?: boolean }) => Promise<WebMidiAccessLike>;
     }) : null;
@@ -41,16 +50,8 @@ export class WebMidiController {
       const access = await nav.requestMIDIAccess({ sysex: false });
       this.access = access;
       this.permissionError = null;
-      access.onstatechange = () => {
-        if (this.activePortName) {
-          const stillPresent = this.findInputByName(this.activePortName);
-          if (!stillPresent || stillPresent.state === "disconnected") {
-            this.disconnect();
-          } else if (stillPresent !== this.activeInput) {
-            this.bindInput(stillPresent);
-          }
-        }
-      };
+      access.onstatechange = () => this.refreshConnection();
+      this.refreshConnection();
       return access;
     } catch (err) {
       this.permissionError = `Permissão Web MIDI recusada ou indisponível: ${String(err)}`;
@@ -61,16 +62,23 @@ export class WebMidiController {
   private findInputByName(name: string): WebMidiInputLike | null {
     if (!this.access) return null;
     for (const input of this.access.inputs.values()) {
-      if ((input.name || input.id) === name) {
+      if (input.state !== "disconnected" && (input.name || input.id) === name) {
         return input;
       }
     }
     for (const input of this.access.inputs.values()) {
-      if ((input.name || input.id).includes(name)) {
+      if (input.state !== "disconnected" && (input.name || input.id).includes(name)) {
         return input;
       }
     }
     return null;
+  }
+
+  private refreshConnection(): void {
+    const input = this.preferredPortName ? this.findInputByName(this.preferredPortName) : null;
+    if (input === this.activeInput) return;
+    if (input) this.bindInput(input);
+    else this.unbindInput();
   }
 
   private bindInput(input: WebMidiInputLike): void {
@@ -93,7 +101,7 @@ export class WebMidiController {
     this.onStatusChange?.(true, this.activePortName);
   }
 
-  disconnect(): void {
+  private unbindInput(): void {
     if (this.activeInput) {
       this.activeInput.onmidimessage = null;
       this.activeInput = null;
@@ -110,15 +118,22 @@ export class WebMidiController {
     for (const input of access.inputs.values()) {
       ports.push({
         index: idx++,
-        name: input.name || `MIDI Input ${idx}`,
+        name: input.name || input.id,
       });
     }
     return ports;
   }
 
+  async restorePort(portName: string): Promise<void> {
+    this.preferredPortName = portName;
+    await this.ensureAccess();
+    this.refreshConnection();
+  }
+
   async connect(portName: string): Promise<string> {
     if (!portName) {
-      this.disconnect();
+      this.preferredPortName = null;
+      this.refreshConnection();
       return "";
     }
     const access = await this.ensureAccess();
@@ -129,8 +144,9 @@ export class WebMidiController {
     if (!input) {
       throw new Error(`Porta MIDI '${portName}' não encontrada.`);
     }
-    this.bindInput(input);
-    return this.activePortName ?? portName;
+    this.preferredPortName = input.name || input.id;
+    this.refreshConnection();
+    return this.preferredPortName;
   }
 
   getConnectedPort(): string | null {

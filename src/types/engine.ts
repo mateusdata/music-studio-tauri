@@ -261,6 +261,7 @@ export interface EngineTelemetry {
   sample_rate: number;
   buffer_size: number;
   requested_buffer_size?: number;
+  web_audio_buffer?: { selectable: boolean; pending_reload: boolean };
   audio_error?: string | null;
   configuration_error?: string | null;
   latency_ms: number;
@@ -307,6 +308,7 @@ export interface ImportedFolderResult {
   folder_name: string;
   entries: MusicPackageEntry[];
   summary: MusicPackageSummary;
+  persistence_error?: string;
 }
 
 export interface MusicInstrumentSummary {

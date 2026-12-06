@@ -495,6 +495,13 @@ impl PortableAudioEngine {
         }
     }
 
+    pub fn unload_arranger_package(&mut self) -> MusicPackageSummary {
+        self.arranger.unload_package();
+        self.active_music_package = None;
+        self.active_sty_sources = None;
+        self.arranger_state()
+    }
+
     pub fn load_music_package_bytes(
         &mut self,
         file_name: &str,

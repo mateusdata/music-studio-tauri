@@ -23,30 +23,55 @@ import {
   pickBrowserDirectory,
   pickBrowserFiles,
   triggerWavDownload,
-  type DiscoveredKontaktBundle,
 } from "./webFilePickers";
 import { WebMidiController } from "./webMidi";
 import {
   clearWebConfiguration,
+  deleteWebFolders,
   getWebAsset,
   loadWebConfiguration,
+  loadWebFolders,
   putWebAsset,
   saveWebConfiguration,
+  saveWebFolder,
   sha256HexBrowser,
+  type SavedWebFolder,
+  type StoredWebEntry,
+  type WebFolderMode,
 } from "./webStorage";
+
+const WEB_BUFFER_KEY = "piangutec.web-audio-buffer";
+const DEFAULT_WEB_BUFFER_SIZE = 512;
+const WEB_BUFFER_SIZES = [256, DEFAULT_WEB_BUFFER_SIZE, 1024];
+
+function readWebBufferSize(): number {
+  try {
+    const size = Number(window.localStorage.getItem(WEB_BUFFER_KEY));
+    if (WEB_BUFFER_SIZES.includes(size)) return size;
+  } catch {
+    // Storage may be unavailable in a restricted browser context.
+  }
+  return DEFAULT_WEB_BUFFER_SIZE;
+}
+
+type WebAudioContext = AudioContext & { readonly renderQuantumSize?: number };
 
 interface PendingRpc {
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
 }
 
-type StoredWebEntry =
-  | { kind: "music"; fileName: string; filePath: string; file?: File; bytes?: ArrayBuffer }
-  | { kind: "sty"; fileName: string; filePath: string; files: File[] }
-  | { kind: "kontakt"; fileName: string; filePath: string; bundle: DiscoveredKontaktBundle };
+interface RestoredWebFolders {
+  folders: Pick<SavedWebFolder, "mode" | "folder_name" | "folder_path" | "entries">[];
+  activeMode?: WebFolderMode;
+  summary?: MusicPackageSummary;
+  error?: string;
+}
 
 export class WebEngineAdapter {
-  private ctx: AudioContext | null = null;
+  private ctx: WebAudioContext | null = null;
+  private requestedBufferSize = readWebBufferSize();
+  private readonly initialBufferSize = this.requestedBufferSize;
   private node: AudioWorkletNode | null = null;
   private initPromise: Promise<void> | null = null;
   private fatalInitError: Error | null = null;
@@ -62,7 +87,10 @@ export class WebEngineAdapter {
   private midiPortName: string | null = null;
 
   private musicLibrary = new Map<string, StoredWebEntry>();
-  private kontaktLibrary = new Map<string, StoredWebEntry>();
+  private importedFolders = new Map<WebFolderMode, SavedWebFolder>();
+  private configurationRestore: Promise<void> | null = null;
+  private folderRestore: Promise<RestoredWebFolders> | null = null;
+  private folderQueue = Promise.resolve();
   private activePackageRef: string | null = null;
   private activeSoundfontRef: string | null = null;
   private gestureAttached = false;
@@ -134,8 +162,9 @@ export class WebEngineAdapter {
         throw new Error("Web Audio API indisponível neste navegador.");
       }
 
-      // Numeric latencyHint: 0 requests the minimum possible hardware audio buffer from the OS/PipeWire/ALSA.
-      const ctx = this.ctx ?? new AudioCtxCtor({ latencyHint: 0 });
+      // The render block and the output latency are independent AudioContext options.
+      const options = { latencyHint: 0, renderSizeHint: this.initialBufferSize };
+      const ctx = this.ctx ?? new AudioCtxCtor(options);
       this.ctx = ctx;
       if (!ctx.audioWorklet) {
         throw new Error("AudioWorklet indisponível (verifique se está em HTTPS ou localhost).");
@@ -214,7 +243,7 @@ export class WebEngineAdapter {
       this.node = node;
 
       // Best-effort restore of saved IndexedDB configuration without blocking first frame.
-      void this.restoreSavedConfiguration();
+      this.configurationRestore = this.restoreSavedConfiguration();
     })().catch((err) => {
       this.fatalInitError = err instanceof Error ? err : new Error(String(err));
       this.initPromise = null;
@@ -230,6 +259,9 @@ export class WebEngineAdapter {
       if (!saved) return;
       await this.updateParams(saved.params);
       await this.updateMidiConfig(saved.midi_config);
+      if (saved.midi_config.selected_port) {
+        void this.midi.restorePort(saved.midi_config.selected_port);
+      }
       if (saved.active_soundfont_ref) {
         const sf = await getWebAsset(saved.active_soundfont_ref);
         if (sf) {
@@ -311,12 +343,20 @@ export class WebEngineAdapter {
     await this.ensureReady();
     const base = this.cachedTelemetry ?? (await this.rpc<EngineTelemetry>("get_telemetry"));
     const running = this.ctx?.state === "running";
+    const renderQuantum = this.ctx?.renderQuantumSize;
+    const canSelectBuffer = typeof renderQuantum === "number";
     const outputLatencyMs =
       this.ctx && typeof this.ctx.outputLatency === "number" && this.ctx.outputLatency > 0
         ? this.ctx.outputLatency * 1000
         : undefined;
     return {
       ...base,
+      buffer_size: renderQuantum || base.buffer_size,
+      requested_buffer_size: canSelectBuffer ? this.requestedBufferSize : undefined,
+      web_audio_buffer: {
+        selectable: canSelectBuffer,
+        pending_reload: canSelectBuffer && this.requestedBufferSize !== this.initialBufferSize,
+      },
       audio_active: running,
       audio_backend: running
         ? "WebAudio AudioWorklet (Wasm)"
@@ -395,7 +435,12 @@ export class WebEngineAdapter {
 
   async connectMidiDevice(portName: string): Promise<string> {
     await this.resumeAudio();
-    return this.midi.connect(portName);
+    await this.ensureReady();
+    await this.configurationRestore;
+    const selected = await this.midi.connect(portName);
+    const { midi_config } = await this.getSnapshot();
+    await this.updateMidiConfig({ ...midi_config, selected_port: selected || null });
+    return selected;
   }
 
   async updateMidiConfig(config: MidiConfig): Promise<void> {
@@ -444,8 +489,11 @@ export class WebEngineAdapter {
   }
 
   async listMusicPackages(): Promise<MusicPackageEntry[]> {
+    await this.ensureReady();
+    await this.configurationRestore;
     const out: MusicPackageEntry[] = [];
     for (const entry of this.musicLibrary.values()) {
+      if (this.importedFolders.get("music_studio")?.files.some((file) => file.filePath === entry.filePath)) continue;
       out.push({
         file_name: entry.fileName,
         file_path: entry.filePath,
@@ -463,26 +511,138 @@ export class WebEngineAdapter {
   }
 
   async loadMusicPackage(path: string): Promise<MusicPackageSummary> {
-    await this.resumeAudio();
-    const stored = this.musicLibrary.get(path);
+    const folder = this.importedFolders.get("music_studio");
+    const stored = folder?.files.find((file) => file.filePath === path)
+      ?? this.musicLibrary.get(path);
     if (!stored) {
       throw new Error(`Pacote '${path}' não está carregado na sessão web. Importe-o novamente.`);
     }
+    await this.resumeAudio();
+    if (stored.kind === "sty" && folder?.files.includes(stored)) {
+      await this.restoreFolderSoundfont(folder.soundfontRef);
+    }
+    return this.loadStoredPackage(stored);
+  }
+
+  private async loadStoredPackage(stored: StoredWebEntry): Promise<MusicPackageSummary> {
+    let summary: MusicPackageSummary;
     if (stored.kind === "music") {
-      const raw = stored.bytes ? stored.bytes.slice(0) : await stored.file!.arrayBuffer();
-      const summary = await this.rpc<MusicPackageSummary>(
+      const bytes = stored.bytes?.slice(0) ?? await stored.file!.arrayBuffer();
+      summary = await this.rpc<MusicPackageSummary>(
         "load_music_package_bytes",
-        { fileName: stored.fileName, filePath: stored.filePath, bytes: raw },
-        [raw],
+        { fileName: stored.fileName, filePath: stored.filePath, bytes },
+        [bytes],
       );
-      this.activePackageRef = stored.filePath;
-      this.cachedArranger = summary;
-      return summary;
+    } else if (stored.kind === "kontakt") {
+      summary = await this.loadKontaktBundle(stored);
+    } else {
+      summary = await this.loadStyFileObjects(stored.files);
     }
-    if (stored.kind === "sty") {
-      return this.loadStyFileObjects(stored.files);
+    this.activePackageRef = stored.filePath;
+    this.cachedArranger = summary;
+    return summary;
+  }
+
+  restoreImportedFolders(): Promise<RestoredWebFolders> {
+    this.folderRestore ??= this.restoreWebFolders();
+    return this.folderRestore;
+  }
+
+  private async restoreWebFolders(): Promise<RestoredWebFolders> {
+    const saved = await loadWebFolders();
+    saved.sort((a, b) => b.savedAt - a.savedAt);
+    for (const folder of saved) this.importedFolders.set(folder.mode, folder);
+    const folders = saved.map(({ mode, folder_name, folder_path, entries }) => ({
+      mode, folder_name, folder_path, entries,
+    }));
+    const active = saved[0];
+    if (!active) return { folders };
+    try {
+      await this.ensureReady();
+      await this.configurationRestore;
+      await this.restoreFolderSoundfont(active.soundfontRef);
+      const summary = await this.loadFolderPackage(active.files, active.activePath);
+      return { folders, activeMode: active.mode, summary };
+    } catch (err) {
+      return { folders, activeMode: active.mode, error: String(err) };
     }
-    throw new Error(`Formato não suportado para '${path}'.`);
+  }
+
+  private async restoreFolderSoundfont(ref: string | undefined): Promise<void> {
+    if (ref && !this.activeSoundfontRef) await this.loadSoundfontFile(ref);
+  }
+
+  private async loadFolderPackage(files: StoredWebEntry[], activePath?: string) {
+    const preferred = files.find((file) => file.filePath === activePath);
+    const candidates = preferred ? [preferred, ...files.filter((file) => file !== preferred)] : files;
+    let firstError: unknown;
+    for (const file of candidates) {
+      try {
+        return await this.loadStoredPackage(file);
+      } catch (err) {
+        firstError ??= err;
+      }
+    }
+    throw firstError ?? new Error("Nenhum ritmo pôde ser carregado da pasta.");
+  }
+
+  private changeImportedFolders<T>(action: () => Promise<T>): Promise<T> {
+    const change = this.folderQueue.then(async () => {
+      await this.restoreImportedFolders().catch(() => {});
+      return action();
+    });
+    this.folderQueue = change.then(() => {}, () => {});
+    return change;
+  }
+
+  private importFolder(
+    folder: Omit<SavedWebFolder, "activePath" | "savedAt">,
+  ): Promise<ImportedFolderResult> {
+    return this.changeImportedFolders(async () => {
+      await this.resumeAudio();
+      const summary = await this.loadFolderPackage(folder.files);
+      const saved: SavedWebFolder = {
+        ...folder,
+        activePath: this.activePackageRef!,
+        savedAt: Date.now(),
+      };
+      if (saved.files[0].kind === "sty") saved.soundfontRef = this.activeSoundfontRef ?? undefined;
+      let persistence_error: string | undefined;
+      try {
+        await saveWebFolder(saved);
+      } catch (err) {
+        persistence_error = String(err);
+      }
+      this.importedFolders.set(saved.mode, saved);
+      return {
+        folder_path: saved.folder_path,
+        folder_name: saved.folder_name,
+        entries: saved.entries,
+        summary,
+        persistence_error,
+      };
+    });
+  }
+
+  clearImportedFolders(mode?: WebFolderMode): Promise<MusicPackageSummary | null> {
+    return this.changeImportedFolders(async () => {
+      const cleared = mode ? [this.importedFolders.get(mode)] : [...this.importedFolders.values()];
+      const paths = new Set(cleared.flatMap((folder) => folder?.files.map((file) => file.filePath) ?? []));
+      await deleteWebFolders(mode, paths);
+      for (const path of paths) this.musicLibrary.delete(path);
+      if (mode) this.importedFolders.delete(mode);
+      else this.importedFolders.clear();
+      return this.activePackageRef && paths.has(this.activePackageRef)
+        ? this.unloadArrangerPackage()
+        : null;
+    });
+  }
+
+  async unloadArrangerPackage(): Promise<MusicPackageSummary> {
+    const summary = await this.rpc<MusicPackageSummary>("unload_arranger_package");
+    this.activePackageRef = null;
+    this.cachedArranger = summary;
+    return summary;
   }
 
   async pickMusicPackageDialog(): Promise<MusicPackageSummary | null> {
@@ -493,7 +653,7 @@ export class WebEngineAdapter {
     if (/\.(sty|prs|sst|bcs)$/i.test(file.name)) {
       const ref = `web://sty/${file.name}`;
       this.musicLibrary.set(ref, { kind: "sty", fileName: file.name, filePath: ref, files: [file] });
-      return this.loadStyFileObjects([file]);
+      return this.loadStoredPackage(this.musicLibrary.get(ref)!);
     }
     const bytes = await file.arrayBuffer();
     const ref = `web://music/${file.name}`;
@@ -512,7 +672,6 @@ export class WebEngineAdapter {
   async pickMusicFolderDialog(): Promise<ImportedFolderResult | null> {
     const files = await pickBrowserDirectory();
     if (!files || files.length === 0) return null;
-    await this.resumeAudio();
 
     const musicFiles = files
       .filter((f) => !f.name.startsWith("._") && /\.(music|template)$/i.test(f.name))
@@ -522,68 +681,47 @@ export class WebEngineAdapter {
     }
 
     const folderName = extractRootFolderName(musicFiles, "Pasta .Music");
-    const entries: MusicPackageEntry[] = [];
-    for (const f of musicFiles) {
-      const rel = getRelativePath(f);
-      const ref = `web://music-folder/${rel}`;
-      this.musicLibrary.set(ref, { kind: "music", fileName: f.name, filePath: ref, file: f });
-      entries.push({
-        file_name: f.name,
-        file_path: ref,
-        size_mb: f.size / (1024 * 1024),
-        version: "Music",
-        format: "music",
-      });
-    }
-
-    let firstErr: unknown = null;
-    let summary: MusicPackageSummary | null = null;
-    for (const entry of entries) {
-      try {
-        summary = await this.loadMusicPackage(entry.file_path);
-        break;
-      } catch (err) {
-        if (!firstErr) firstErr = err;
-      }
-    }
-    if (!summary) {
-      throw firstErr ?? new Error("Falha ao carregar os arquivos .Music da pasta.");
-    }
-    return {
+    const storedFiles = musicFiles.map((file) => ({
+      kind: "music" as const,
+      fileName: file.name,
+      filePath: `web://music-folder/${getRelativePath(file)}`,
+      file,
+    }));
+    return this.importFolder({
+      mode: "music_studio",
       folder_path: `web://folder/${folderName}`,
       folder_name: folderName,
-      entries,
-      summary,
-    };
+      files: storedFiles,
+      entries: storedFiles.map(({ fileName, filePath, file }) => ({
+        file_name: fileName,
+        file_path: filePath,
+        size_mb: file.size / (1024 * 1024),
+        version: "Music",
+        format: "music",
+      })),
+    });
   }
 
   async listKontaktPackages(): Promise<MusicPackageEntry[]> {
-    const out: MusicPackageEntry[] = [];
-    for (const entry of this.kontaktLibrary.values()) {
-      if (entry.kind !== "kontakt") continue;
-      out.push({
-        file_name: entry.fileName,
-        file_path: entry.filePath,
-        size_mb: entry.bundle.nkmFile.size / (1024 * 1024),
-        version: entry.bundle.styleFiles.length > 0 ? "Kontakt Multi + STY" : "Kontakt",
-        format: "kontakt",
-      });
-    }
-    return out;
+    return [];
   }
 
   async loadKontaktPackage(path: string): Promise<MusicPackageSummary> {
-    await this.resumeAudio();
-    const stored = this.kontaktLibrary.get(path);
+    const stored = this.importedFolders.get("kontakt")?.files.find((file) => file.filePath === path);
     if (!stored || stored.kind !== "kontakt") {
       throw new Error(`Pacote Kontakt '${path}' não está disponível na sessão web.`);
     }
+    await this.resumeAudio();
+    return this.loadStoredPackage(stored);
+  }
+
+  private async loadKontaktBundle(stored: Extract<StoredWebEntry, { kind: "kontakt" }>) {
     const { bundle } = stored;
     const nkmBuf = await bundle.nkmFile.arrayBuffer();
     const packedSamples = await packBrowserFilesStreaming(bundle.sampleFiles);
     const packedStyles = await packBrowserFilesStreaming(bundle.styleFiles);
 
-    const summary = await this.rpc<MusicPackageSummary>(
+    return this.rpc<MusicPackageSummary>(
       "load_kontakt_package_packed",
       {
         nkmName: bundle.nkmFile.name,
@@ -596,15 +734,11 @@ export class WebEngineAdapter {
       },
       [nkmBuf, packedSamples.packedBytes, packedStyles.packedBytes],
     );
-    this.activePackageRef = stored.filePath;
-    this.cachedArranger = summary;
-    return summary;
   }
 
   private async importKontaktFromDirectory(): Promise<ImportedFolderResult | null> {
     const files = await pickBrowserDirectory();
     if (!files || files.length === 0) return null;
-    await this.resumeAudio();
 
     const bundles = discoverKontaktBundlesInFiles(files);
     if (bundles.length === 0) {
@@ -612,44 +746,25 @@ export class WebEngineAdapter {
     }
 
     const folderName = extractRootFolderName(files, "Pasta de kits");
-    const entries: MusicPackageEntry[] = [];
-    for (const bundle of bundles) {
-      const ref = `web://kontakt/${bundle.nkmRelPath}`;
-      this.kontaktLibrary.set(ref, {
-        kind: "kontakt",
-        fileName: bundle.nkmFile.name,
-        filePath: ref,
-        bundle,
-      });
-      entries.push({
-        file_name: bundle.nkmFile.name,
-        file_path: ref,
-        size_mb: bundle.nkmFile.size / (1024 * 1024),
-        version: bundle.styleFiles.length > 0 ? "NKM + STY" : "NKM/NKI",
-        format: "kontakt",
-      });
-    }
-
-    let firstErr: unknown = null;
-    let summary: MusicPackageSummary | null = null;
-    for (const entry of entries) {
-      try {
-        summary = await this.loadKontaktPackage(entry.file_path);
-        break;
-      } catch (err) {
-        if (!firstErr) firstErr = err;
-      }
-    }
-    if (!summary) {
-      throw firstErr ?? new Error("Falha ao carregar os kits da pasta.");
-    }
-
-    return {
+    const storedFiles = bundles.map((bundle) => ({
+      kind: "kontakt" as const,
+      fileName: bundle.nkmFile.name,
+      filePath: `web://kontakt/${bundle.nkmRelPath}`,
+      bundle,
+    }));
+    return this.importFolder({
+      mode: "kontakt",
       folder_path: `web://kontakt-folder/${folderName}`,
       folder_name: folderName,
-      entries,
-      summary,
-    };
+      files: storedFiles,
+      entries: storedFiles.map(({ fileName, filePath, bundle }) => ({
+        file_name: fileName,
+        file_path: filePath,
+        size_mb: bundle.nkmFile.size / (1024 * 1024),
+        version: bundle.styleFiles.length > 0 ? "Kontakt Multi + STY" : "Kontakt",
+        format: "kontakt",
+      })),
+    });
   }
 
   async pickKontaktDialog(): Promise<ImportedFolderResult | null> {
@@ -686,13 +801,13 @@ export class WebEngineAdapter {
     const summary = await this.loadStyFileObjects(files);
     const ref = summary.file_path || `web://sty/${files[0].name}`;
     this.musicLibrary.set(ref, { kind: "sty", fileName: summary.file_name, filePath: ref, files });
+    this.activePackageRef = ref;
     return summary;
   }
 
   async pickStyFolderDialog(): Promise<ImportedFolderResult | null> {
     const files = await pickBrowserDirectory();
     if (!files || files.length === 0) return null;
-    await this.resumeAudio();
 
     const styFiles = files
       .filter((f) => !f.name.startsWith("._") && /\.(sty|prs|sst|bcs)$/i.test(f.name))
@@ -702,28 +817,20 @@ export class WebEngineAdapter {
       throw new Error("Nenhum arquivo .STY/.PRS/.SST/.BCS encontrado na pasta selecionada.");
     }
     const folderName = extractRootFolderName(styFiles, "Pasta .STY");
-    const summary = await this.loadStyFileObjects(styFiles);
     const ref = `web://sty-folder/${folderName}`;
-    this.musicLibrary.set(ref, {
-      kind: "sty",
-      fileName: summary.file_name,
-      filePath: ref,
-      files: styFiles,
-    });
-    return {
+    return this.importFolder({
+      mode: "music_studio",
       folder_path: ref,
       folder_name: folderName,
-      entries: [
-        {
-          file_name: summary.file_name,
-          file_path: summary.file_path || ref,
-          size_mb: 0,
-          version: summary.version || "STY",
-          format: "sty",
-        },
-      ],
-      summary,
-    };
+      files: [{ kind: "sty", fileName: folderName, filePath: ref, files: styFiles }],
+      entries: [{
+        file_name: folderName,
+        file_path: ref,
+        size_mb: styFiles.reduce((total, file) => total + file.size, 0) / (1024 * 1024),
+        version: "STY",
+        format: "sty",
+      }],
+    });
   }
 
   async loadSoundfontFile(path: string): Promise<MusicPackageSummary> {
@@ -907,13 +1014,17 @@ export class WebEngineAdapter {
     return state;
   }
 
-  async setAudioBufferSize(_bufferSize: number): Promise<EngineTelemetry> {
-    const t = await this.getTelemetry();
-    return {
-      ...t,
-      audio_error:
-        "No navegador, o tamanho do bloco AudioWorklet é controlado pelo motor Web Audio (128 frames por quantum).",
-    };
+  async setAudioBufferSize(bufferSize: number): Promise<EngineTelemetry> {
+    if (!WEB_BUFFER_SIZES.includes(bufferSize)) {
+      throw new Error("Selecione 256, 512 ou 1024 amostras.");
+    }
+    const telemetry = await this.getTelemetry();
+    if (!telemetry.web_audio_buffer?.selectable) {
+      throw new Error("Este navegador escolhe o tamanho do bloco automaticamente.");
+    }
+    window.localStorage.setItem(WEB_BUFFER_KEY, String(bufferSize));
+    this.requestedBufferSize = bufferSize;
+    return this.getTelemetry();
   }
 
   async saveCurrentConfiguration(): Promise<void> {
