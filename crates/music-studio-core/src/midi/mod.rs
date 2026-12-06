@@ -1,6 +1,8 @@
 use crate::contracts::{KeyRangeMode, MidiCcMapping, MidiConfig, MidiPortInfo};
+#[cfg(feature = "native-midi")]
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use std::collections::HashMap;
+#[cfg(feature = "native-midi")]
 use std::sync::mpsc::Sender;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -275,6 +277,7 @@ pub fn parse_midi_message(bytes: &[u8]) -> Option<MidiEngineEvent> {
     }
 }
 
+#[cfg(feature = "native-midi")]
 pub fn list_midi_input_ports() -> Vec<MidiPortInfo> {
     let mut midi_in = match MidiInput::new("piano-tect-scanner") {
         Ok(m) => m,
@@ -294,6 +297,7 @@ pub fn list_midi_input_ports() -> Vec<MidiPortInfo> {
         .collect()
 }
 
+#[cfg(feature = "native-midi")]
 pub struct MidiConnectionHandle {
     _conn: MidiInputConnection<()>,
     pub port_name: String,
@@ -307,6 +311,7 @@ pub fn should_drop_initial_midi_event(ev: &MidiEngineEvent, elapsed_ms: u64) -> 
     elapsed_ms < MIDI_CONNECT_GRACE_MS && matches!(ev, MidiEngineEvent::NoteOn { .. })
 }
 
+#[cfg(feature = "native-midi")]
 pub fn connect_midi_port(
     port_name_or_query: &str,
     tx: Sender<MidiEngineEvent>,
@@ -1102,6 +1107,7 @@ mod tests {
         assert!(removed.is_empty());
     }
 
+    #[cfg(feature = "native-midi")]
     #[test]
     fn midi_port_discovery_and_missing_port_connect_error() {
         let _ports = list_midi_input_ports();
@@ -1299,6 +1305,7 @@ mod tests {
         assert!(parse_smf_bytes(&fmt2).is_err());
     }
 
+    #[cfg(feature = "native-midi")]
     #[test]
     fn test_live_or_loopback_midi_stream_dispatch() {
         let ports = list_midi_input_ports();

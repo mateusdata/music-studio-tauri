@@ -1,16 +1,9 @@
 pub mod audio;
 pub mod commands;
-pub mod contracts;
-pub mod effects;
-pub mod instruments;
-pub mod kontakt;
-pub mod midi;
-pub mod music_studio;
-pub mod presets;
-pub mod soundfont;
-pub mod style_library;
-pub mod synthesis;
-pub mod yamaha_sty;
+pub use music_studio_core::{
+    contracts, effects, instruments, kontakt, midi, music_studio, presets, soundfont,
+    style_library, synthesis, yamaha_sty,
+};
 
 use audio::AudioEngineManager;
 use std::sync::Arc;

@@ -1,0 +1,16 @@
+[package]
+name = "music-studio-core"
+version = "0.1.0"
+edition = "2021"
+description = "Portable DSP, arranger, synthesizer, MIDI, SoundFont, .Music, .STY, and Kontakt core"
+
+[features]
+default = []
+native-midi = ["dep:midir"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hound = "3.5"
+midir = { version = "0.10", optional = true }

@@ -223,11 +223,11 @@ interface ImportedFolderState {
 export function App() {
   const [appMode, setAppMode] = useState<StudioAppMode>("music_studio");
   const [packages, setPackages] = useState<MusicPackageEntry[]>(() =>
-    engineClient.isTauri() ? [] : createPreviewPackages(),
+    engineClient.hasLiveBackend() ? [] : createPreviewPackages(),
   );
   const [importedMusicFolder, setImportedMusicFolder] = useState<ImportedFolderState | null>(null);
   const [kontaktPackages, setKontaktPackages] = useState<MusicPackageEntry[]>(() =>
-    engineClient.isTauri()
+    engineClient.hasLiveBackend()
       ? []
       : [
           {
@@ -244,7 +244,7 @@ export function App() {
   );
   const lastMusicPackagePath = useRef<string>("");
   const [arranger, setArranger] = useState<MusicPackageSummary>(() =>
-    engineClient.isTauri()
+    engineClient.hasLiveBackend()
       ? createInitialTauriArrangerState()
       : createPreviewArrangerState(),
   );
@@ -260,7 +260,7 @@ export function App() {
   });
   const midiConfigRef = useRef(midiConfig);
   const midiWriteQueue = useRef<Promise<void>>(Promise.resolve());
-  const [midiConfigReady, setMidiConfigReady] = useState(() => !engineClient.isTauri());
+  const [midiConfigReady, setMidiConfigReady] = useState(() => !engineClient.hasLiveBackend());
   const [sustainOn, setSustainOn] = useState(false);
   const [masterVolumeDb, setMasterVolumeDb] = useState<number>(-4.0);
   const [bufferSize, setBufferSize] = useState<number>(512);
@@ -287,7 +287,7 @@ export function App() {
   const toolsPending = useRef(false);
 
   useEffect(() => {
-    if (!engineClient.isTauri()) return;
+    if (!engineClient.hasLiveBackend()) return;
     let alive = true;
     let telemetryPending = false;
     let arrangerPending = false;
@@ -433,7 +433,7 @@ export function App() {
       const next: EngineParams = structuredClone(snapshot.params);
       mutator(next);
       setSnapshot({ ...snapshot, params: next });
-      if (engineClient.isTauri()) {
+      if (engineClient.hasLiveBackend()) {
         engineClient.updateParams(next).catch(() => {});
       }
     },
@@ -443,7 +443,7 @@ export function App() {
   const handleLoadPackage = useCallback(async (filePath: string, autoPlayOnSwitch = true) => {
     if (!filePath) return;
     arrangerRevision.current++;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       const name = filePath.split("/").pop() ?? filePath;
       const lower = name.toLowerCase();
       const isSty =
@@ -483,7 +483,7 @@ export function App() {
   const handleLoadKontaktPackage = useCallback(async (filePath: string) => {
     if (!filePath) return;
     arrangerRevision.current++;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       const name = filePath.split("/").pop() ?? filePath;
       setArranger((prev) => ({
         ...prev,
@@ -511,7 +511,7 @@ export function App() {
   }, [importedKontaktFolder]);
 
   const handlePickKontaktDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador Kontakt disponível no aplicativo desktop Tauri");
       return;
     }
@@ -540,7 +540,7 @@ export function App() {
   }, []);
 
   const handlePickKontaktFolderDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de pasta Kontakt disponível no aplicativo desktop Tauri");
       return;
     }
@@ -580,7 +580,7 @@ export function App() {
           await handleLoadKontaktPackage(importedKontaktFolder.packages[0].file_path);
           return;
         }
-        if (!engineClient.isTauri()) {
+        if (!engineClient.hasLiveBackend()) {
           const first = kontaktPackages[0];
           if (first) {
             setArranger((prev) => ({
@@ -629,7 +629,7 @@ export function App() {
   );
 
   const handlePickFileDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador nativo disponível no aplicativo desktop Tauri");
       return;
     }
@@ -655,7 +655,7 @@ export function App() {
   }, [importedMusicFolder]);
 
   const handlePickMusicFolderDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de pasta .Music disponível no aplicativo desktop Tauri");
       return;
     }
@@ -683,7 +683,7 @@ export function App() {
   }, []);
 
   const handlePickStyDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de ritmos .STY disponível no aplicativo desktop Tauri");
       return;
     }
@@ -710,7 +710,7 @@ export function App() {
   }, [importedMusicFolder]);
 
   const handlePickStyFolderDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de pasta .STY disponível no aplicativo desktop Tauri");
       return;
     }
@@ -739,7 +739,7 @@ export function App() {
   }, []);
 
   const handlePickSoundfontDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de SoundFont .SF2 disponível no aplicativo desktop Tauri");
       return;
     }
@@ -762,7 +762,7 @@ export function App() {
   }, []);
 
   const handlePickInstrumentDialog = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Importador de timbres .Instrument disponível no aplicativo desktop Tauri");
       return;
     }
@@ -800,7 +800,7 @@ export function App() {
 
   const handleBufferSizeChange = useCallback(async (nextSize: number) => {
     if (bufferPending.current || ![256, 512, 1024].includes(nextSize)) return;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setBufferSize(nextSize);
       return;
     }
@@ -826,7 +826,7 @@ export function App() {
 
   const handleTempoLockToggle = useCallback(async () => {
     const nextLocked = !arranger.tempo_locked;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => ({ ...prev, tempo_locked: nextLocked }));
       return;
     }
@@ -843,7 +843,7 @@ export function App() {
 
   const handleSelectStyle = useCallback(async (idx: number) => {
     if (!Number.isFinite(idx)) return;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => ({ ...prev, active_style_index: idx, rhythm_playing: true }));
       return;
     }
@@ -856,7 +856,7 @@ export function App() {
   }, []);
 
   const handleSectionClick = useCallback(async (sectionName: string) => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => ({ ...prev, active_section: sectionName, pending_section: null }));
       return;
     }
@@ -867,7 +867,7 @@ export function App() {
 
   const handleTogglePlay = useCallback(async () => {
     const nextPlay = !arranger.rhythm_playing;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => ({ ...prev, rhythm_playing: nextPlay }));
       return;
     }
@@ -878,7 +878,7 @@ export function App() {
 
   const handleTransportFlag = useCallback(
     async (field: "sync_start" | "auto_fill", val: boolean) => {
-      if (!engineClient.isTauri()) {
+      if (!engineClient.hasLiveBackend()) {
         setArranger((prev) => ({ ...prev, [field]: val }));
         return;
       }
@@ -897,7 +897,7 @@ export function App() {
   const handleBpmChange = useCallback(
     async (bpmVal: number) => {
       const clamped = Math.max(40, Math.min(240, Math.round(bpmVal)));
-      if (!engineClient.isTauri()) {
+      if (!engineClient.hasLiveBackend()) {
         setArranger((prev) => ({ ...prev, bpm: clamped }));
         return;
       }
@@ -925,7 +925,7 @@ export function App() {
       transpose: number | null = null,
       chordMode?: string | null,
     ) => {
-      if (!engineClient.isTauri()) {
+      if (!engineClient.hasLiveBackend()) {
         setArranger((prev) => ({
           ...prev,
           upper1_instrument: slot === "upper1" && instIdx !== null ? instIdx : prev.upper1_instrument,
@@ -971,7 +971,7 @@ export function App() {
   );
 
   const handleChordClick = useCallback(async (root: number, quality: string, label: string) => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => ({
         ...prev,
         detected_chord_root: root,
@@ -986,7 +986,7 @@ export function App() {
   }, []);
 
   const handleTrackVolume = useCallback(async (slot: number, vol: number) => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => {
         const nextVols = [...prev.track_volumes];
         nextVols[slot] = vol;
@@ -1001,7 +1001,7 @@ export function App() {
 
   const handleTrackInstrumentChange = useCallback(
     async (trackIndex: number, instrumentIndex: number | null) => {
-      if (!engineClient.isTauri()) {
+      if (!engineClient.hasLiveBackend()) {
         setArranger((prev) => {
           const nextInsts = [...(prev.track_instruments ?? Array(8).fill(null))];
           nextInsts[trackIndex] = instrumentIndex;
@@ -1024,7 +1024,7 @@ export function App() {
   );
 
   const handleApplyOts = useCallback(async (otsIndex: number) => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => {
         const preset = (prev.ots_presets ?? []).find((p) => p.index === otsIndex);
         if (!preset) return prev;
@@ -1061,7 +1061,7 @@ export function App() {
     const previous = midiConfigRef.current;
     const next = { ...previous, velocity_curve: curve };
     commitMidiConfig(next);
-    if (!engineClient.isTauri()) return;
+    if (!engineClient.hasLiveBackend()) return;
     // Serialize full-config writes with port connection, so neither can restore stale fields.
     midiWriteQueue.current = midiWriteQueue.current.then(() => engineClient.updateMidiConfig(next)).catch((err) => {
       if (midiConfigRef.current === next) commitMidiConfig(previous);
@@ -1074,7 +1074,7 @@ export function App() {
     const next = { ...previous, selected_port: portName || null };
     commitMidiConfig(next);
     setSelectedMidiPort(portName);
-    if (!engineClient.isTauri()) return;
+    if (!engineClient.hasLiveBackend()) return;
     midiWriteQueue.current = midiWriteQueue.current.then(async () => {
       if (portName) {
         const msg = await engineClient.connectMidiDevice(portName);
@@ -1094,19 +1094,19 @@ export function App() {
   const handleToggleSustain = () => {
     const next = !sustainOn;
     setSustainOn(next);
-    if (engineClient.isTauri()) {
+    if (engineClient.hasLiveBackend()) {
       engineClient.setPedal("sustain", next ? 1.0 : 0.0).catch(() => {});
     }
   };
 
   const handlePanic = () => {
-    if (engineClient.isTauri()) {
+    if (engineClient.hasLiveBackend()) {
       engineClient.allNotesOff().catch(() => {});
     }
   };
 
   const handleExportWav = useCallback(async () => {
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Exportação WAV disponível no app Tauri");
       return;
     }
@@ -1120,7 +1120,7 @@ export function App() {
 
   const runTool = useCallback(async (action: () => Promise<void>) => {
     if (toolsPending.current) return;
-    if (!engineClient.isTauri()) {
+    if (!engineClient.hasLiveBackend()) {
       setStatusMsg("Ferramentas disponíveis no aplicativo desktop Tauri");
       return;
     }
@@ -1147,7 +1147,7 @@ export function App() {
     async (mode: StudioAppMode) => {
       if (mode === "kontakt") {
         let list = kontaktPackages;
-        if (list.length === 0 && engineClient.isTauri()) {
+        if (list.length === 0 && engineClient.hasLiveBackend()) {
           list = await engineClient.listKontaktPackages();
           setKontaktPackages(list);
         }
@@ -1453,12 +1453,12 @@ export function App() {
           splitKey={arranger.split_key}
           splitEnabled={arranger.split_enabled}
           onNoteOn={(note, vel) => {
-            if (engineClient.isTauri()) {
+            if (engineClient.hasLiveBackend()) {
               engineClient.noteOn(note, vel).catch(() => {});
             }
           }}
           onNoteOff={(note) => {
-            if (engineClient.isTauri()) {
+            if (engineClient.hasLiveBackend()) {
               engineClient.noteOff(note).catch(() => {});
             }
           }}

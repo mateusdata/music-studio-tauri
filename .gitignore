@@ -20,4 +20,5 @@ src-tauri/gen/
 *.wav
 .DS_Store
 *.mid
-/target/
+# Generated Wasm bindings (rebuilt by scripts/build-wasm.sh)
+src/wasm-pkg/

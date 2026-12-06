@@ -742,7 +742,7 @@ pub fn parse_sty_file(path: &Path) -> Result<StyDocument, String> {
     Ok(doc)
 }
 
-fn parse_sty_bytes(
+pub fn parse_sty_bytes(
     data: &[u8],
     file_name: String,
     file_path: String,
