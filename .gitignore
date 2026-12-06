@@ -5,6 +5,7 @@ dist-ssr/
 *.local
 
 # Rust / Tauri
+/target/
 src-tauri/target/
 src-tauri/gen/
 
@@ -19,3 +20,4 @@ src-tauri/gen/
 *.wav
 .DS_Store
 *.mid
+/target/
