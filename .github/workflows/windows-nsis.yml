@@ -1,0 +1,32 @@
+name: Windows NSIS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Generate Wasm bindings for the desktop frontend
+        shell: bash
+        run: bash scripts/build-wasm.sh
+      - name: Build the Windows NSIS installer
+        run: npm exec --no -- tauri build --target x86_64-pc-windows-msvc --ci -- --locked
+      - name: Upload the installer as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: piangutec-windows-x64-nsis
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
