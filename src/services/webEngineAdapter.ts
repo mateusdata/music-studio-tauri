@@ -44,6 +44,28 @@ const WEB_BUFFER_KEY = "piangutec.web-audio-buffer";
 const WEB_MIDI_PORT_KEY = "piangutec.web-midi-port";
 const DEFAULT_WEB_BUFFER_SIZE = 512;
 const WEB_BUFFER_SIZES = [256, DEFAULT_WEB_BUFFER_SIZE, 1024];
+const MAX_PERSISTED_FOLDER_BYTES = 150 * 1024 * 1024;
+const MAX_PERSISTED_FOLDER_FILES = 300;
+
+function measureSavedFolderPayload(files: StoredWebEntry[]): { bytes: number; count: number } {
+  let bytes = 0;
+  let count = 0;
+  for (const entry of files) {
+    if (entry.kind === "music") {
+      count += 1;
+      bytes += entry.file?.size ?? entry.bytes?.byteLength ?? 0;
+    } else if (entry.kind === "sty") {
+      count += entry.files.length;
+      for (const f of entry.files) bytes += f.size;
+    } else if (entry.kind === "kontakt") {
+      count += 1 + entry.bundle.sampleFiles.length + entry.bundle.styleFiles.length;
+      bytes += entry.bundle.nkmFile.size;
+      for (const f of entry.bundle.sampleFiles) bytes += f.size;
+      for (const f of entry.bundle.styleFiles) bytes += f.size;
+    }
+  }
+  return { bytes, count };
+}
 
 function readWebBufferSize(): number {
   try {
@@ -655,10 +677,17 @@ export class WebEngineAdapter {
       };
       if (saved.files[0].kind === "sty") saved.soundfontRef = this.activeSoundfontRef ?? undefined;
       let persistence_error: string | undefined;
-      try {
-        await saveWebFolder(saved);
-      } catch (err) {
-        persistence_error = String(err);
+      const payload = measureSavedFolderPayload(saved.files);
+      const tooLargeForIdb =
+        saved.mode === "kontakt" ||
+        payload.bytes > MAX_PERSISTED_FOLDER_BYTES ||
+        payload.count > MAX_PERSISTED_FOLDER_FILES;
+      if (!tooLargeForIdb) {
+        try {
+          await saveWebFolder(saved);
+        } catch (err) {
+          persistence_error = String(err);
+        }
       }
       this.importedFolders.set(saved.mode, saved);
       return {
@@ -671,18 +700,25 @@ export class WebEngineAdapter {
     });
   }
 
-  clearImportedFolders(mode?: WebFolderMode): Promise<MusicPackageSummary | null> {
-    return this.changeImportedFolders(async () => {
-      const cleared = mode ? [this.importedFolders.get(mode)] : [...this.importedFolders.values()];
-      const paths = new Set(cleared.flatMap((folder) => folder?.files.map((file) => file.filePath) ?? []));
-      await deleteWebFolders(mode, paths);
-      for (const path of paths) this.musicLibrary.delete(path);
-      if (mode) this.importedFolders.delete(mode);
-      else this.importedFolders.clear();
-      return this.activePackageRef && paths.has(this.activePackageRef)
-        ? this.unloadArrangerPackage()
-        : null;
-    });
+  async clearImportedFolders(mode?: WebFolderMode): Promise<MusicPackageSummary | null> {
+    const cleared = mode ? [this.importedFolders.get(mode)] : [...this.importedFolders.values()];
+    const paths = new Set(cleared.flatMap((folder) => folder?.files.map((file) => file.filePath) ?? []));
+    for (const path of paths) this.musicLibrary.delete(path);
+    if (mode) this.importedFolders.delete(mode);
+    else this.importedFolders.clear();
+
+    const shouldUnload =
+      !this.activePackageRef ||
+      paths.has(this.activePackageRef) ||
+      (mode === "kontakt" && this.activePackageRef.startsWith("web://kontakt/")) ||
+      (mode === "music_studio" && !this.activePackageRef.startsWith("web://kontakt/"));
+
+    const summary = shouldUnload && this.node ? await this.unloadArrangerPackage() : null;
+
+    // Delete from IndexedDB asynchronously without blocking UI or awaiting a slow multi-GB
+    // folder restore (deleting multi-GB Kontakt blob records synchronously can freeze/crash Chrome).
+    void deleteWebFolders(mode, paths).catch(() => {});
+    return summary;
   }
 
   async unloadArrangerPackage(): Promise<MusicPackageSummary> {

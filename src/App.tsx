@@ -1204,6 +1204,8 @@ export function App() {
   const handleClearImportedFolder = useCallback(async () => {
     const isKontakt = appMode === "kontakt";
     if (!(isKontakt ? importedKontaktFolder : importedMusicFolder)) return;
+    if (isKontakt) setImportedKontaktFolder(null);
+    else setImportedMusicFolder(null);
     try {
       if (engineClient.isWebRuntime()) {
         const summary = await engineClient.clearWebImportedFolders(appMode);
@@ -1212,8 +1214,6 @@ export function App() {
           setArranger(summary);
         }
       }
-      if (isKontakt) setImportedKontaktFolder(null);
-      else setImportedMusicFolder(null);
       await restoreMappedLibraryForMode(appMode);
       setStatusMsg(isKontakt
         ? "Pasta limpa. Biblioteca mapeada restaurada."

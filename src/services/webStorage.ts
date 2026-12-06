@@ -230,6 +230,7 @@ export async function deleteWebFolders(
         }
       };
       tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Falha ao limpar pastas importadas."));
       tx.onabort = () => reject(tx.error ?? new Error("Falha ao limpar pastas importadas."));
     });
   } finally {
