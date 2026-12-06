@@ -41,6 +41,7 @@ import {
 } from "./webStorage";
 
 const WEB_BUFFER_KEY = "piangutec.web-audio-buffer";
+const WEB_MIDI_PORT_KEY = "piangutec.web-midi-port";
 const DEFAULT_WEB_BUFFER_SIZE = 512;
 const WEB_BUFFER_SIZES = [256, DEFAULT_WEB_BUFFER_SIZE, 1024];
 
@@ -52,6 +53,27 @@ function readWebBufferSize(): number {
     // Storage may be unavailable in a restricted browser context.
   }
   return DEFAULT_WEB_BUFFER_SIZE;
+}
+
+function readStoredMidiPort(): string | null {
+  try {
+    const value = window.localStorage.getItem(WEB_MIDI_PORT_KEY);
+    return value && value.trim().length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredMidiPort(portName: string | null): void {
+  try {
+    if (portName && portName.trim().length > 0) {
+      window.localStorage.setItem(WEB_MIDI_PORT_KEY, portName);
+    } else {
+      window.localStorage.removeItem(WEB_MIDI_PORT_KEY);
+    }
+  } catch {
+    // Storage may be unavailable in a restricted browser context.
+  }
 }
 
 type WebAudioContext = AudioContext & { readonly renderQuantumSize?: number };
@@ -256,12 +278,23 @@ export class WebEngineAdapter {
   private async restoreSavedConfiguration(): Promise<void> {
     try {
       const saved = await loadWebConfiguration();
-      if (!saved) return;
-      await this.updateParams(saved.params);
-      await this.updateMidiConfig(saved.midi_config);
-      if (saved.midi_config.selected_port) {
-        void this.midi.restorePort(saved.midi_config.selected_port);
+      const storedMidiPort = readStoredMidiPort();
+      const preferredMidiPort = storedMidiPort ?? saved?.midi_config.selected_port ?? null;
+      if (preferredMidiPort) {
+        void this.midi.restorePort(preferredMidiPort);
       }
+      if (!saved) {
+        if (preferredMidiPort) {
+          const { midi_config } = await this.getSnapshot();
+          await this.updateMidiConfig({ ...midi_config, selected_port: preferredMidiPort });
+        }
+        return;
+      }
+      await this.updateParams(saved.params);
+      await this.updateMidiConfig({
+        ...saved.midi_config,
+        selected_port: preferredMidiPort,
+      });
       if (saved.active_soundfont_ref) {
         const sf = await getWebAsset(saved.active_soundfont_ref);
         if (sf) {
@@ -438,6 +471,7 @@ export class WebEngineAdapter {
     await this.ensureReady();
     await this.configurationRestore;
     const selected = await this.midi.connect(portName);
+    writeStoredMidiPort(selected || null);
     const { midi_config } = await this.getSnapshot();
     await this.updateMidiConfig({ ...midi_config, selected_port: selected || null });
     return selected;
