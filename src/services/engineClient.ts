@@ -13,164 +13,227 @@ import type {
   MusicPackageSummary,
   PresetData,
 } from "../types/engine";
+import { WebEngineAdapter } from "./webEngineAdapter";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+function isWebAudioRuntime(): boolean {
+  if (isTauriRuntime() || typeof window === "undefined") return false;
+  const hasAudioCtx =
+    typeof window.AudioContext === "function" ||
+    typeof (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext ===
+      "function";
+  const hasWorklet = typeof window.AudioWorkletNode === "function";
+  return hasAudioCtx && hasWorklet;
+}
+
+let webAdapterSingleton: WebEngineAdapter | null = null;
+function getWebAdapter(): WebEngineAdapter {
+  if (!webAdapterSingleton) {
+    webAdapterSingleton = new WebEngineAdapter();
+  }
+  return webAdapterSingleton;
+}
+
 export const engineClient = {
   isTauri: isTauriRuntime,
+  isWebRuntime: isWebAudioRuntime,
+  hasLiveBackend(): boolean {
+    return this.isTauri() || this.isWebRuntime();
+  },
 
   async getSnapshot(): Promise<EngineSnapshot> {
-    return invoke<EngineSnapshot>("get_engine_snapshot");
+    if (this.isTauri()) return invoke<EngineSnapshot>("get_engine_snapshot");
+    return getWebAdapter().getSnapshot();
   },
 
   async getTelemetry(): Promise<EngineTelemetry> {
-    return invoke<EngineTelemetry>("get_telemetry");
+    if (this.isTauri()) return invoke<EngineTelemetry>("get_telemetry");
+    return getWebAdapter().getTelemetry();
   },
 
   async noteOn(note: number, velocity: number): Promise<void> {
-    return invoke("note_on", { note, velocity });
+    if (this.isTauri()) return invoke("note_on", { note, velocity });
+    return getWebAdapter().noteOn(note, velocity);
   },
 
   async noteOff(note: number): Promise<void> {
-    return invoke("note_off", { note });
+    if (this.isTauri()) return invoke("note_off", { note });
+    return getWebAdapter().noteOff(note);
   },
 
   async allNotesOff(): Promise<void> {
-    return invoke("all_notes_off");
+    if (this.isTauri()) return invoke("all_notes_off");
+    return getWebAdapter().allNotesOff();
   },
 
   async setPedal(pedal: string, value: number): Promise<void> {
-    return invoke("set_pedal", { pedal, value });
+    if (this.isTauri()) return invoke("set_pedal", { pedal, value });
+    return getWebAdapter().setPedal(pedal, value);
   },
 
   async updateParams(params: EngineParams): Promise<void> {
-    return invoke("update_engine_params", { params });
+    if (this.isTauri()) return invoke("update_engine_params", { params });
+    return getWebAdapter().updateParams(params);
   },
 
   async selectInstrument(instrumentId: string): Promise<EngineSnapshot> {
-    return invoke<EngineSnapshot>("select_instrument", { instrumentId });
+    if (this.isTauri()) return invoke<EngineSnapshot>("select_instrument", { instrumentId });
+    return getWebAdapter().selectInstrument(instrumentId);
   },
 
   async selectPreset(presetId: string): Promise<EngineSnapshot> {
-    return invoke<EngineSnapshot>("select_preset", { presetId });
+    if (this.isTauri()) return invoke<EngineSnapshot>("select_preset", { presetId });
+    return getWebAdapter().selectPreset(presetId);
   },
 
   async morphPresets(presetAId: string, presetBId: string, t: number): Promise<EngineParams> {
-    return invoke<EngineParams>("morph_presets", { presetAId, presetBId, t });
+    if (this.isTauri()) return invoke<EngineParams>("morph_presets", { presetAId, presetBId, t });
+    return getWebAdapter().morphPresets(presetAId, presetBId, t);
   },
 
   async saveUserPreset(name: string, category: string): Promise<PresetData> {
-    return invoke<PresetData>("save_user_preset_cmd", { name, category });
+    if (this.isTauri()) return invoke<PresetData>("save_user_preset_cmd", { name, category });
+    return getWebAdapter().saveUserPreset(name, category);
   },
 
   async listMidiDevices(): Promise<MidiPortInfo[]> {
-    return invoke<MidiPortInfo[]>("list_midi_devices");
+    if (this.isTauri()) return invoke<MidiPortInfo[]>("list_midi_devices");
+    return getWebAdapter().listMidiDevices();
   },
 
   async connectMidiDevice(portName: string): Promise<string> {
-    return invoke<string>("connect_midi_device", { portName });
+    if (this.isTauri()) return invoke<string>("connect_midi_device", { portName });
+    return getWebAdapter().connectMidiDevice(portName);
   },
 
   async updateMidiConfig(config: MidiConfig): Promise<void> {
-    return invoke("update_midi_config", { config });
+    if (this.isTauri()) return invoke("update_midi_config", { config });
+    return getWebAdapter().updateMidiConfig(config);
   },
 
   async playTestChord(): Promise<void> {
-    return invoke("play_test_chord");
+    if (this.isTauri()) return invoke("play_test_chord");
+    return getWebAdapter().playTestChord();
   },
 
   async exportDemoWav(filename?: string): Promise<string> {
-    return invoke<string>("export_demo_wav", { filename: filename ?? null });
+    if (this.isTauri()) return invoke<string>("export_demo_wav", { filename: filename ?? null });
+    return getWebAdapter().exportDemoWav(filename);
   },
 
   async playDemoMidi(): Promise<MidiTransportState> {
-    return invoke<MidiTransportState>("play_demo_midi");
+    if (this.isTauri()) return invoke<MidiTransportState>("play_demo_midi");
+    return getWebAdapter().playDemoMidi();
   },
 
   async stopMidiTransport(): Promise<MidiTransportState> {
-    return invoke<MidiTransportState>("stop_midi_transport");
+    if (this.isTauri()) return invoke<MidiTransportState>("stop_midi_transport");
+    return getWebAdapter().stopMidiTransport();
   },
 
   async toggleMidiRecord(): Promise<MidiTransportState> {
-    return invoke<MidiTransportState>("toggle_midi_record");
+    if (this.isTauri()) return invoke<MidiTransportState>("toggle_midi_record");
+    return getWebAdapter().toggleMidiRecord();
   },
 
   async playRecordedMidi(): Promise<MidiTransportState> {
-    return invoke<MidiTransportState>("play_recorded_midi");
+    if (this.isTauri()) return invoke<MidiTransportState>("play_recorded_midi");
+    return getWebAdapter().playRecordedMidi();
   },
 
   async setMidiPlaybackSpeed(speed: number): Promise<MidiTransportState> {
-    return invoke<MidiTransportState>("set_midi_playback_speed", { speed });
+    if (this.isTauri()) return invoke<MidiTransportState>("set_midi_playback_speed", { speed });
+    return getWebAdapter().setMidiPlaybackSpeed(speed);
   },
 
   async armMidiCcLearn(paramPath: string | null): Promise<string | null> {
-    return invoke<string | null>("arm_midi_cc_learn", { paramPath });
+    if (this.isTauri()) return invoke<string | null>("arm_midi_cc_learn", { paramPath });
+    return getWebAdapter().armMidiCcLearn(paramPath);
   },
 
   async listMusicPackages(): Promise<MusicPackageEntry[]> {
-    return invoke<MusicPackageEntry[]>("list_music_packages");
+    if (this.isTauri()) return invoke<MusicPackageEntry[]>("list_music_packages");
+    return getWebAdapter().listMusicPackages();
   },
 
   async loadMusicPackage(path: string): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("load_music_package", { path });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("load_music_package", { path });
+    return getWebAdapter().loadMusicPackage(path);
   },
 
   async pickMusicPackageDialog(): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_music_package_dialog");
+    if (this.isTauri()) return invoke<MusicPackageSummary | null>("pick_music_package_dialog");
+    return getWebAdapter().pickMusicPackageDialog();
   },
 
   async pickMusicFolderDialog(): Promise<ImportedFolderResult | null> {
-    return invoke<ImportedFolderResult | null>("pick_music_folder_dialog");
+    if (this.isTauri()) return invoke<ImportedFolderResult | null>("pick_music_folder_dialog");
+    return getWebAdapter().pickMusicFolderDialog();
   },
 
   async listKontaktPackages(): Promise<MusicPackageEntry[]> {
-    return invoke<MusicPackageEntry[]>("list_kontakt_packages");
+    if (this.isTauri()) return invoke<MusicPackageEntry[]>("list_kontakt_packages");
+    return getWebAdapter().listKontaktPackages();
   },
 
   async loadKontaktPackage(path: string): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("load_kontakt_package", { path });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("load_kontakt_package", { path });
+    return getWebAdapter().loadKontaktPackage(path);
   },
 
   async pickKontaktDialog(): Promise<ImportedFolderResult | null> {
-    return invoke<ImportedFolderResult | null>("pick_kontakt_dialog");
+    if (this.isTauri()) return invoke<ImportedFolderResult | null>("pick_kontakt_dialog");
+    return getWebAdapter().pickKontaktDialog();
   },
 
   async pickKontaktFolderDialog(): Promise<ImportedFolderResult | null> {
-    return invoke<ImportedFolderResult | null>("pick_kontakt_folder_dialog");
+    if (this.isTauri()) return invoke<ImportedFolderResult | null>("pick_kontakt_folder_dialog");
+    return getWebAdapter().pickKontaktFolderDialog();
   },
 
   async resetArrangerInstruments(): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("reset_arranger_instruments");
+    if (this.isTauri()) return invoke<MusicPackageSummary>("reset_arranger_instruments");
+    return getWebAdapter().resetArrangerInstruments();
   },
 
   async saveCurrentConfiguration(): Promise<void> {
-    return invoke("save_current_configuration");
+    if (this.isTauri()) return invoke("save_current_configuration");
+    return getWebAdapter().saveCurrentConfiguration();
   },
 
   async clearSavedConfiguration(): Promise<void> {
-    return invoke("clear_saved_configuration");
+    if (this.isTauri()) return invoke("clear_saved_configuration");
+    return getWebAdapter().clearSavedConfiguration();
   },
 
   async scanStyleDuplicates(): Promise<DuplicateScan> {
-    return invoke<DuplicateScan>("scan_style_duplicates");
+    if (this.isTauri()) return invoke<DuplicateScan>("scan_style_duplicates");
+    return getWebAdapter().scanStyleDuplicates();
   },
 
   async cleanupStyleDuplicates(scan: DuplicateScan): Promise<CleanupReport> {
-    return invoke<CleanupReport>("cleanup_style_duplicates", { scan });
+    if (this.isTauri()) return invoke<CleanupReport>("cleanup_style_duplicates", { scan });
+    return getWebAdapter().cleanupStyleDuplicates(scan);
   },
 
   async restoreStyleDuplicates(manifestPath: string): Promise<CleanupReport> {
-    return invoke<CleanupReport>("restore_style_duplicates", { manifestPath });
+    if (this.isTauri()) return invoke<CleanupReport>("restore_style_duplicates", { manifestPath });
+    return getWebAdapter().restoreStyleDuplicates(manifestPath);
   },
 
   async getArrangerState(): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("get_arranger_state");
+    if (this.isTauri()) return invoke<MusicPackageSummary>("get_arranger_state");
+    return getWebAdapter().getArrangerState();
   },
 
   async setArrangerSection(sectionName: string, immediate: boolean): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_section", { sectionName, immediate });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_section", { sectionName, immediate });
+    }
+    return getWebAdapter().setArrangerSection(sectionName, immediate);
   },
 
   async setArrangerTransport(
@@ -180,37 +243,43 @@ export const engineClient = {
     autoFill: boolean | null,
     tempoLocked: boolean | null = null,
   ): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_transport", {
-      playing,
-      syncStart,
-      bpm,
-      autoFill,
-      tempoLocked,
-    });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_transport", {
+        playing,
+        syncStart,
+        bpm,
+        autoFill,
+        tempoLocked,
+      });
+    }
+    return getWebAdapter().setArrangerTransport(playing, syncStart, bpm, autoFill, tempoLocked);
   },
 
   async setAudioBufferSize(bufferSize: number): Promise<EngineTelemetry> {
-    return invoke<EngineTelemetry>("set_audio_buffer_size", { bufferSize });
+    if (this.isTauri()) return invoke<EngineTelemetry>("set_audio_buffer_size", { bufferSize });
+    return getWebAdapter().setAudioBufferSize(bufferSize);
   },
 
   async importInstrumentFile(
     path: string,
     assignUpper1 = true,
   ): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("import_instrument_file", {
-      path,
-      assignUpper1,
-    });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("import_instrument_file", { path, assignUpper1 });
+    }
+    return getWebAdapter().importInstrumentFile(path, assignUpper1);
   },
 
   async pickInstrumentDialog(assignUpper1 = true): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_instrument_dialog", {
-      assignUpper1,
-    });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary | null>("pick_instrument_dialog", { assignUpper1 });
+    }
+    return getWebAdapter().pickInstrumentDialog(assignUpper1);
   },
 
   async setArrangerStyle(styleIndex: number): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_style", { styleIndex });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("set_arranger_style", { styleIndex });
+    return getWebAdapter().setArrangerStyle(styleIndex);
   },
 
   async setArrangerKeyboardVoice(
@@ -224,7 +293,20 @@ export const engineClient = {
     transpose: number | null = null,
     chordMode: string | null = null,
   ): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_keyboard_voice", {
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_keyboard_voice", {
+        slot,
+        instrumentIndex,
+        splitKey,
+        splitEnabled,
+        chordScanLower,
+        chordScanUpper,
+        upperOctave,
+        transpose,
+        chordMode,
+      });
+    }
+    return getWebAdapter().setArrangerKeyboardVoice(
       slot,
       instrumentIndex,
       splitKey,
@@ -234,52 +316,68 @@ export const engineClient = {
       upperOctave,
       transpose,
       chordMode,
-    });
+    );
   },
 
   async setArrangerChord(rootPc: number, quality: string): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_chord", { rootPc, quality });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_chord", { rootPc, quality });
+    }
+    return getWebAdapter().setArrangerChord(rootPc, quality);
   },
 
   async setArrangerTrackVolume(trackIndex: number, volume: number): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_track_volume", { trackIndex, volume });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_track_volume", { trackIndex, volume });
+    }
+    return getWebAdapter().setArrangerTrackVolume(trackIndex, volume);
   },
 
   async loadStyFiles(paths: string[]): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("load_sty_files", { paths });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("load_sty_files", { paths });
+    return getWebAdapter().loadStyFiles(paths);
   },
 
   async pickStyDialog(): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_sty_dialog");
+    if (this.isTauri()) return invoke<MusicPackageSummary | null>("pick_sty_dialog");
+    return getWebAdapter().pickStyDialog();
   },
 
   async pickStyFolderDialog(): Promise<ImportedFolderResult | null> {
-    return invoke<ImportedFolderResult | null>("pick_sty_folder_dialog");
+    if (this.isTauri()) return invoke<ImportedFolderResult | null>("pick_sty_folder_dialog");
+    return getWebAdapter().pickStyFolderDialog();
   },
 
   async loadSoundfontFile(path: string): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("load_soundfont_file", { path });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("load_soundfont_file", { path });
+    return getWebAdapter().loadSoundfontFile(path);
   },
 
   async pickSoundfontDialog(): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_soundfont_dialog");
+    if (this.isTauri()) return invoke<MusicPackageSummary | null>("pick_soundfont_dialog");
+    return getWebAdapter().pickSoundfontDialog();
   },
 
   async setArrangerTrackInstrument(
     trackIndex: number,
     instrumentIndex: number | null,
   ): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("set_arranger_track_instrument", {
-      trackIndex,
-      instrumentIndex,
-    });
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("set_arranger_track_instrument", {
+        trackIndex,
+        instrumentIndex,
+      });
+    }
+    return getWebAdapter().setArrangerTrackInstrument(trackIndex, instrumentIndex);
   },
 
   async applyArrangerOts(otsIndex: number): Promise<MusicPackageSummary> {
-    return invoke<MusicPackageSummary>("apply_arranger_ots", { otsIndex });
+    if (this.isTauri()) return invoke<MusicPackageSummary>("apply_arranger_ots", { otsIndex });
+    return getWebAdapter().applyArrangerOts(otsIndex);
   },
 
   async showMainWindow(): Promise<void> {
-    return invoke<void>("show_main_window");
+    if (this.isTauri()) return invoke<void>("show_main_window");
+    return getWebAdapter().showMainWindow();
   },
 };

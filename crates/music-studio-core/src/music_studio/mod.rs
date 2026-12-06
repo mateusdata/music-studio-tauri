@@ -1420,13 +1420,35 @@ pub fn parse_music_file(path: &Path) -> Result<LoadedMusicPackage, String> {
     parse_music_file_internal(path, true)
 }
 
+/// Parses a Music Studio `.Music` / `.Template` binary directly from in-memory bytes (for WebAssembly / fixtures).
+pub fn parse_music_bytes(
+    file_name: &str,
+    file_path: &str,
+    data: &[u8],
+) -> Result<LoadedMusicPackage, String> {
+    parse_music_bytes_internal(Path::new(file_path), file_name, data, false)
+}
+
 fn parse_music_file_internal(
     path: &Path,
     use_factory_fallback: bool,
 ) -> Result<LoadedMusicPackage, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Failed to read '{}': {}", path.display(), e))?;
-    if !is_music_studio_magic(&data) {
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown.Music");
+    parse_music_bytes_internal(path, file_name, &data, use_factory_fallback)
+}
+
+fn parse_music_bytes_internal(
+    path: &Path,
+    file_name_str: &str,
+    data: &[u8],
+    use_factory_fallback: bool,
+) -> Result<LoadedMusicPackage, String> {
+    if !is_music_studio_magic(data) {
         return Err(format!(
             "'{}' is not a valid Music Studio .Music file",
             path.display()
@@ -1714,11 +1736,14 @@ fn parse_music_file_internal(
         Vec::new()
     };
 
-    let file_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("unknown.Music")
-        .to_string();
+    let file_name = if !file_name_str.is_empty() {
+        file_name_str.to_string()
+    } else {
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown.Music")
+            .to_string()
+    };
 
     Ok(LoadedMusicPackage {
         file_name,
@@ -1741,6 +1766,20 @@ fn parse_music_file_internal(
 pub fn parse_instrument_file(path: &Path, index: usize) -> Result<LoadedInstrument, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Failed to read '{}': {}", path.display(), e))?;
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Imported.Instrument");
+    parse_instrument_bytes(file_name, &data, index)
+}
+
+/// Parses a standalone Music Studio `.Instrument` binary directly from in-memory bytes.
+pub fn parse_instrument_bytes(
+    file_name: &str,
+    data: &[u8],
+    index: usize,
+) -> Result<LoadedInstrument, String> {
+    let path = Path::new(file_name);
     let magic = b"Music Studio Instrument\x00";
     if data.len() < 0x40
         || !data[..magic.len()].eq_ignore_ascii_case(magic)
@@ -2077,6 +2116,37 @@ pub fn build_sty_package(
     if docs.is_empty() {
         return Err(errors.join("; "));
     }
+    build_sty_package_from_docs_and_bank(docs, &bank)
+}
+
+/// Builds a playable `LoadedMusicPackage` from in-memory Yamaha `.STY` byte buffers and an in-memory `.SF2` bank.
+pub fn build_sty_package_from_bytes(
+    files: &[(String, Vec<u8>)],
+    sf2_name: &str,
+    sf2_bytes: Vec<u8>,
+) -> Result<LoadedMusicPackage, String> {
+    if files.is_empty() {
+        return Err("Nenhum arquivo .STY especificado".to_string());
+    }
+    let bank = crate::soundfont::SoundFontBank::from_bytes(sf2_name, sf2_bytes)?;
+    let mut docs = Vec::with_capacity(files.len());
+    let mut errors = Vec::new();
+    for (name, bytes) in files {
+        match crate::yamaha_sty::parse_sty_bytes(bytes, name.clone(), name.clone()) {
+            Ok(doc) => docs.push(doc),
+            Err(e) => errors.push(format!("{name}: {e}")),
+        }
+    }
+    if docs.is_empty() {
+        return Err(errors.join("; "));
+    }
+    build_sty_package_from_docs_and_bank(docs, &bank)
+}
+
+fn build_sty_package_from_docs_and_bank(
+    docs: Vec<crate::yamaha_sty::StyDocument>,
+    bank: &crate::soundfont::SoundFontBank,
+) -> Result<LoadedMusicPackage, String> {
 
     let mut requested_presets: Vec<(u16, u16)> = Vec::new();
     let mut seen_req: HashSet<(u16, u16)> = HashSet::new();
@@ -2135,11 +2205,11 @@ pub fn build_sty_package(
         push_req(b, p);
     }
 
-    let (instruments, requested_to_idx) = load_sf2_presets_once(&bank, &requested_presets);
+    let (instruments, requested_to_idx) = load_sf2_presets_once(bank, &requested_presets);
     if instruments.is_empty() {
         return Err(format!(
             "SoundFont '{}' não possui presets carregáveis",
-            resolved_sf2.display()
+            bank.name()
         ));
     }
     let fallback_drum_idx = instruments.iter().position(|i| i.is_drumkit);
@@ -2402,6 +2472,35 @@ pub fn rebuild_package_with_soundfont(
         ));
     }
 
+    let mut next = pkg.clone();
+    next.soundfont_name = Some(bank.name().to_string());
+    next.instruments.retain(|inst| !inst.name.ends_with(" (SF2)"));
+    for (idx, inst) in next.instruments.iter_mut().enumerate() {
+        inst.index = idx;
+    }
+    for mut inst in sf2_insts {
+        let new_idx = next.instruments.len();
+        inst.index = new_idx;
+        inst.name = format!("{} (SF2)", inst.name);
+        next.instruments.push(inst);
+    }
+    Ok(next)
+}
+
+/// Augments an active package with curated SoundFont solo instruments from in-memory `.sf2` bytes.
+pub fn rebuild_package_with_soundfont_bytes(
+    pkg: &LoadedMusicPackage,
+    sf2_name: &str,
+    sf2_bytes: Vec<u8>,
+) -> Result<LoadedMusicPackage, String> {
+    let bank = crate::soundfont::SoundFontBank::from_bytes(sf2_name, sf2_bytes)?;
+    let (sf2_insts, _) = load_sf2_presets_once(&bank, &CURATED_SF2_PALETTE);
+    if sf2_insts.is_empty() {
+        return Err(format!(
+            "SoundFont '{}' não possui presets carregáveis",
+            sf2_name
+        ));
+    }
     let mut next = pkg.clone();
     next.soundfont_name = Some(bank.name().to_string());
     next.instruments.retain(|inst| !inst.name.ends_with(" (SF2)"));

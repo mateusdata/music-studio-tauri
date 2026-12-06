@@ -420,18 +420,24 @@ fn decode_wav_bytes_fallback(bytes: &[u8]) -> Result<(Vec<f32>, Vec<f32>, u32), 
 
 /// Decodes either a `.ncw` or `.wav` sample file into `(pcm_l, pcm_r, sample_rate)`.
 pub fn decode_sample_file(path: &Path) -> Result<(Vec<f32>, Vec<f32>, u32), String> {
-    let ext = path
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("Failed to read '{}': {e}", path.display()))?;
+    let name = path.to_string_lossy();
+    decode_sample_bytes(&name, &bytes)
+}
+
+/// Decodes either `.ncw` or `.wav` sample bytes into `(pcm_l, pcm_r, sample_rate)`.
+pub fn decode_sample_bytes(file_name: &str, bytes: &[u8]) -> Result<(Vec<f32>, Vec<f32>, u32), String> {
+    let ext = Path::new(file_name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext == "ncw" {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("Failed to read '{}': {e}", path.display()))?;
-        return decode_ncw_bytes(&bytes);
+        return decode_ncw_bytes(bytes);
     }
     if ext == "wav" {
-        if let Ok(mut reader) = hound::WavReader::open(path) {
+        if let Ok(mut reader) = hound::WavReader::new(std::io::Cursor::new(bytes)) {
             let spec = reader.spec();
             let sr = spec.sample_rate.max(8000);
             let ch = spec.channels.max(1) as usize;
@@ -463,11 +469,9 @@ pub fn decode_sample_file(path: &Path) -> Result<(Vec<f32>, Vec<f32>, u32), Stri
                 return Ok((pcm_l, pcm_r, sr));
             }
         }
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("Failed to read WAV '{}': {e}", path.display()))?;
-        return decode_wav_bytes_fallback(&bytes);
+        return decode_wav_bytes_fallback(bytes);
     }
-    Err(format!("Unsupported sample extension '{}'", path.display()))
+    Err(format!("Unsupported sample extension '{file_name}'"))
 }
 
 fn decompress_dsin_payload(data: &[u8]) -> Result<Vec<u8>, String> {
@@ -772,7 +776,20 @@ fn parse_program_0036(
 pub fn parse_kontakt_file(path: &Path) -> Result<ParsedKontaktMulti, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Falha ao ler '{}': {e}", path.display()))?;
-    let dec = decompress_dsin_payload(&data)?;
+    let fallback = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Kontakt");
+    parse_kontakt_bytes(fallback, &data)
+}
+
+/// Parses an unencrypted Kontakt `.nkm` Multi or `.nki` Instrument from in-memory bytes.
+pub fn parse_kontakt_bytes(
+    fallback_name_hint: &str,
+    data: &[u8],
+) -> Result<ParsedKontaktMulti, String> {
+    let path = Path::new(fallback_name_hint);
+    let dec = decompress_dsin_payload(data)?;
 
     // Locate root BChunk (0x0003 BMulti or 0x0028/0x0036 BProgram) around 0x00a0..0x0100
     let mut root_off = None;
@@ -1003,12 +1020,11 @@ fn is_drum_program_name(name: &str) -> bool {
         || up.contains("KIT")
 }
 
-fn decode_program_zones(
+fn decode_program_zones_with_loader(
     prog: &KontaktProgramMeta,
     is_drum: bool,
     filenames: &[String],
-    sample_index: &HashMap<String, PathBuf>,
-    pcm_cache: &mut HashMap<PathBuf, Arc<(Vec<f32>, Vec<f32>, u32)>>,
+    mut resolve_pcm: impl FnMut(&str) -> Option<Arc<(Vec<f32>, Vec<f32>, u32)>>,
 ) -> Vec<SampleZone> {
     let mut zones = Vec::with_capacity(prog.zones.len());
     let prog_pan_i = (prog.pan * 100.0).round() as i32;
@@ -1034,20 +1050,7 @@ fn decode_program_zones(
         let Some(fname) = filenames.get(z.filename_idx) else {
             continue;
         };
-        let Some(path) = sample_index.get(&fname.to_lowercase()) else {
-            continue;
-        };
-        let decoded = if let Some(cached) = pcm_cache.get(path) {
-            Some(Arc::clone(cached))
-        } else {
-            decode_sample_file(path).ok().map(|tup| {
-                let arc = Arc::new(tup);
-                pcm_cache.insert(path.clone(), Arc::clone(&arc));
-                arc
-            })
-        };
-
-        let Some(pcm) = decoded else {
+        let Some(pcm) = resolve_pcm(fname) else {
             continue;
         };
         let raw_len = pcm.0.len();
@@ -1202,21 +1205,21 @@ pub fn build_kontakt_package(
 
     let mut pcm_cache: HashMap<PathBuf, Arc<(Vec<f32>, Vec<f32>, u32)>> = HashMap::new();
 
-    // Decode every program in the .nkm / .nki
     let mut decoded_progs: Vec<(KontaktProgramMeta, Vec<SampleZone>, bool)> = Vec::new();
     for prog in &multi.programs {
-        // Every program assigned to Yamaha Rhythm 1/2 (MIDI Ch 9 / Ch 10) is a drum/percussion
-        // instrument regardless of zone count (e.g. TONS with 80-192 zones or ATAQUE with 40 zones).
         let is_drum = prog.midi_channel == 9
             || prog.midi_channel == 10
             || is_drum_program_name(&prog.name);
-        let zones = decode_program_zones(
-            prog,
-            is_drum,
-            &multi.filenames,
-            &sample_index,
-            &mut pcm_cache,
-        );
+        let zones = decode_program_zones_with_loader(prog, is_drum, &multi.filenames, |fname| {
+            let path = sample_index.get(&fname.to_lowercase())?;
+            if let Some(cached) = pcm_cache.get(path) {
+                return Some(Arc::clone(cached));
+            }
+            let tup = decode_sample_file(path).ok()?;
+            let arc = Arc::new(tup);
+            pcm_cache.insert(path.clone(), Arc::clone(&arc));
+            Some(arc)
+        });
         if !zones.is_empty() {
             decoded_progs.push((prog.clone(), zones, is_drum));
         }
@@ -1227,6 +1230,115 @@ pub fn build_kontakt_package(
             nkm_path.display()
         ));
     }
+
+    let sty_paths = if !explicit_sty_paths.is_empty() {
+        explicit_sty_paths.to_vec()
+    } else {
+        find_companion_sty_files(base_dir)
+    };
+    let mut sty_docs = Vec::new();
+    let mut source_paths = vec![nkm_path.to_path_buf()];
+    for sty_path in &sty_paths {
+        if let Ok(doc) = crate::yamaha_sty::parse_sty_file(sty_path) {
+            source_paths.push(sty_path.clone());
+            sty_docs.push(doc);
+        }
+    }
+
+    let file_name = nkm_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Kontakt.nkm")
+        .to_string();
+    let file_path = nkm_path.to_string_lossy().to_string();
+
+    assemble_kontakt_package(
+        multi,
+        decoded_progs,
+        sty_docs,
+        source_paths,
+        file_name,
+        file_path,
+    )
+}
+
+/// Builds a playable `LoadedMusicPackage` in **Modo Kontakt** completely from in-memory bytes
+/// (for WebAssembly / browser folder imports).
+pub fn build_kontakt_package_from_memory(
+    nkm_name: &str,
+    nkm_path: &str,
+    nkm_bytes: &[u8],
+    companion_samples: &HashMap<String, Vec<u8>>,
+    companion_styles: &[(String, Vec<u8>)],
+) -> Result<LoadedMusicPackage, String> {
+    let multi = parse_kontakt_bytes(nkm_name, nkm_bytes)?;
+    let mut sample_lookup: HashMap<String, (&str, &[u8])> = HashMap::new();
+    for (k, bytes) in companion_samples {
+        let lower = k.to_lowercase();
+        sample_lookup.insert(lower.clone(), (k.as_str(), bytes.as_slice()));
+        if let Some(base) = Path::new(k).file_name().and_then(|s| s.to_str()) {
+            sample_lookup
+                .entry(base.to_lowercase())
+                .or_insert((k.as_str(), bytes.as_slice()));
+        }
+    }
+
+    let mut pcm_cache: HashMap<String, Arc<(Vec<f32>, Vec<f32>, u32)>> = HashMap::new();
+    let mut decoded_progs: Vec<(KontaktProgramMeta, Vec<SampleZone>, bool)> = Vec::new();
+    for prog in &multi.programs {
+        let is_drum = prog.midi_channel == 9
+            || prog.midi_channel == 10
+            || is_drum_program_name(&prog.name);
+        let zones = decode_program_zones_with_loader(prog, is_drum, &multi.filenames, |fname| {
+            let key = fname.to_lowercase();
+            if let Some(cached) = pcm_cache.get(&key) {
+                return Some(Arc::clone(cached));
+            }
+            let (orig_name, raw) = sample_lookup.get(&key)?;
+            let tup = decode_sample_bytes(orig_name, raw).ok()?;
+            let arc = Arc::new(tup);
+            pcm_cache.insert(key, Arc::clone(&arc));
+            Some(arc)
+        });
+        if !zones.is_empty() {
+            decoded_progs.push((prog.clone(), zones, is_drum));
+        }
+    }
+    if decoded_progs.is_empty() {
+        return Err(format!(
+            "Nenhum sample (.ncw/.wav) carregável encontrado para '{nkm_name}'"
+        ));
+    }
+
+    let mut sty_docs = Vec::new();
+    let mut source_paths = vec![PathBuf::from(nkm_path)];
+    for (sty_name, sty_bytes) in companion_styles {
+        if let Ok(doc) =
+            crate::yamaha_sty::parse_sty_bytes(sty_bytes, sty_name.clone(), sty_name.clone())
+        {
+            source_paths.push(PathBuf::from(sty_name));
+            sty_docs.push(doc);
+        }
+    }
+
+    assemble_kontakt_package(
+        multi,
+        decoded_progs,
+        sty_docs,
+        source_paths,
+        nkm_name.to_string(),
+        nkm_path.to_string(),
+    )
+}
+
+fn assemble_kontakt_package(
+    multi: ParsedKontaktMulti,
+    decoded_progs: Vec<(KontaktProgramMeta, Vec<SampleZone>, bool)>,
+    sty_docs: Vec<crate::yamaha_sty::StyDocument>,
+    source_paths: Vec<PathBuf>,
+    file_name: String,
+    file_path: String,
+) -> Result<LoadedMusicPackage, String> {
 
     // Preserve authored Kontakt program & group relative gains (no artificial boost that
     // could distort quiet percussion/triangle balance).
@@ -1436,15 +1548,7 @@ pub fn build_kontakt_package(
             .unwrap_or(0)
     };
 
-    // Parse companion .STY files
-    let sty_paths = if !explicit_sty_paths.is_empty() {
-        explicit_sty_paths.to_vec()
-    } else {
-        find_companion_sty_files(base_dir)
-    };
-
     let mut styles = Vec::new();
-    let mut source_paths = vec![nkm_path.to_path_buf()];
     let default_upper = instruments
         .iter()
         .position(|i| {
@@ -1458,11 +1562,7 @@ pub fn build_kontakt_package(
         .or_else(|| instruments.iter().position(|i| !i.is_drumkit))
         .unwrap_or(0);
 
-    for (doc_idx, sty_path) in sty_paths.iter().enumerate() {
-        let Ok(doc) = crate::yamaha_sty::parse_sty_file(sty_path) else {
-            continue;
-        };
-        source_paths.push(sty_path.clone());
+    for (doc_idx, doc) in sty_docs.iter().enumerate() {
         let sections: Vec<RhythmSection> = doc
             .sections
             .iter()
@@ -1540,12 +1640,6 @@ pub fn build_kontakt_package(
         });
     }
 
-    let file_name = nkm_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Kontakt.nkm")
-        .to_string();
-
     let ots_presets = vec![OtsPresetSummary {
         index: 0,
         name: format!("Kontakt: {}", instruments[default_upper].name),
@@ -1556,7 +1650,7 @@ pub fn build_kontakt_package(
 
     Ok(LoadedMusicPackage {
         file_name,
-        file_path: nkm_path.to_string_lossy().to_string(),
+        file_path,
         version: format!("Kontakt Multi ({} inst)", instruments.len()),
         source_format: "kontakt".to_string(),
         soundfont_name: Some(multi.name),
@@ -1590,6 +1684,13 @@ fn scan_dir_for_kontakt(
             continue;
         }
         if !p.is_file() {
+            continue;
+        }
+        if p.file_name()
+            .and_then(|s| s.to_str())
+            .map(|n| n.starts_with("._"))
+            .unwrap_or(false)
+        {
             continue;
         }
         let ext = p

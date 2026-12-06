@@ -1,0 +1,12 @@
+pub mod contracts;
+pub mod effects;
+pub mod engine;
+pub mod instruments;
+pub mod kontakt;
+pub mod midi;
+pub mod music_studio;
+pub mod presets;
+pub mod soundfont;
+pub mod style_library;
+pub mod synthesis;
+pub mod yamaha_sty;

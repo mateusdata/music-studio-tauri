@@ -2,11 +2,9 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use parking_lot::Mutex;
+use std::sync::{Arc, Mutex};
 
 const DEFAULT_SOUNDFONT_PATHS: [&str; 3] = [
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
@@ -278,6 +276,7 @@ struct PendingZone {
 pub struct SoundFontBank {
     name: String,
     path: PathBuf,
+    memory_bytes: Option<Arc<Vec<u8>>>,
     smpl_file_offset: u64,
     smpl_byte_len: u64,
     presets: Vec<ParsedPreset>,
@@ -302,7 +301,36 @@ impl SoundFontBank {
             .map_err(|e| format!("failed to stat soundfont '{}': {e}", path.display()))?
             .len();
 
+        let fallback_name = path
+            .file_stem()
+            .or_else(|| path.file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "SoundFont".to_string());
         let mut reader = BufReader::new(file);
+        Self::parse_from_reader(&mut reader, file_len, fallback_name, path.to_path_buf(), None)
+    }
+
+    /// Parse a SoundFont 2 bank directly from in-memory bytes (for WebAssembly and byte fixtures).
+    pub fn from_bytes(file_name: &str, bytes: Vec<u8>) -> Result<Self, String> {
+        let file_len = bytes.len() as u64;
+        let path = PathBuf::from(file_name);
+        let fallback_name = path
+            .file_stem()
+            .or_else(|| path.file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "SoundFont".to_string());
+        let arc_bytes = Arc::new(bytes);
+        let mut reader = Cursor::new(arc_bytes.as_slice());
+        Self::parse_from_reader(&mut reader, file_len, fallback_name, path, Some(Arc::clone(&arc_bytes)))
+    }
+
+    fn parse_from_reader<R: Read + Seek>(
+        reader: &mut R,
+        file_len: u64,
+        fallback_name: String,
+        path: PathBuf,
+        memory_bytes: Option<Arc<Vec<u8>>>,
+    ) -> Result<Self, String> {
         let mut header = [0u8; 12];
         reader
             .read_exact(&mut header)
@@ -333,7 +361,7 @@ impl SoundFontBank {
             reader
                 .seek(SeekFrom::Start(pos))
                 .map_err(|e| format!("seek failed at {pos}: {e}"))?;
-            let Some((cid, csize)) = read_chunk_header(&mut reader)? else {
+            let Some((cid, csize)) = read_chunk_header(reader)? else {
                 break;
             };
             let payload_start = pos + 8;
@@ -347,11 +375,11 @@ impl SoundFontBank {
 
                 match &list_type {
                     b"INFO" => {
-                        inam = parse_info_inam(&mut reader, payload_start + 4, payload_end)?;
+                        inam = parse_info_inam(reader, payload_start + 4, payload_end)?;
                     }
                     b"sdta" => {
                         if let Some((off, len)) =
-                            locate_smpl_subchunk(&mut reader, payload_start + 4, payload_end)?
+                            locate_smpl_subchunk(reader, payload_start + 4, payload_end)?
                         {
                             smpl_file_offset = Some(off);
                             smpl_byte_len = len;
@@ -360,7 +388,7 @@ impl SoundFontBank {
                     b"pdta" => {
                         seen_pdta = true;
                         read_pdta_subchunks(
-                            &mut reader,
+                            reader,
                             payload_start + 4,
                             payload_end,
                             &mut raw_phdr,
@@ -394,16 +422,12 @@ impl SoundFontBank {
         let insts = parse_insts(&raw_inst, ibags.len())?;
         let shdrs = parse_shdrs(&raw_shdr)?;
 
-        let fallback_name = path
-            .file_stem()
-            .or_else(|| path.file_name())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "SoundFont".to_string());
         let name = inam.filter(|s| !s.is_empty()).unwrap_or(fallback_name);
 
         Ok(Self {
             name,
-            path: path.to_path_buf(),
+            path,
+            memory_bytes,
             smpl_file_offset,
             smpl_byte_len,
             presets,
@@ -435,7 +459,7 @@ impl SoundFontBank {
 
     /// Lazily resolve a preset `(bank, program)` and page its PCM zones from disk on demand.
     pub fn load_preset(&self, bank: u16, program: u16) -> Option<Arc<Sf2InstrumentData>> {
-        if let Some(cached) = self.preset_cache.lock().get(&(bank, program)) {
+        if let Some(cached) = self.preset_cache.lock().unwrap_or_else(|e| e.into_inner()).get(&(bank, program)) {
             return Some(Arc::clone(cached));
         }
 
@@ -443,7 +467,7 @@ impl SoundFontBank {
         let resolved_key = (preset.info.bank, preset.info.program);
 
         if resolved_key != (bank, program) {
-            let mut cache = self.preset_cache.lock();
+            let mut cache = self.preset_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = cache.get(&resolved_key) {
                 let cloned = Arc::clone(existing);
                 cache.insert((bank, program), Arc::clone(&cloned));
@@ -463,7 +487,7 @@ impl SoundFontBank {
             zones,
         });
 
-        let mut cache = self.preset_cache.lock();
+        let mut cache = self.preset_cache.lock().unwrap_or_else(|e| e.into_inner());
         let entry = cache
             .entry(resolved_key)
             .or_insert_with(|| Arc::clone(&data));
@@ -693,7 +717,7 @@ impl SoundFontBank {
         let mut missing: Vec<(u32, u32)> = Vec::new();
 
         {
-            let cache = self.sample_cache.lock();
+            let cache = self.sample_cache.lock().unwrap_or_else(|e| e.into_inner());
             for z in pending {
                 let key = (z.abs_start, z.abs_end);
                 if resolved.contains_key(&key) {
@@ -715,35 +739,52 @@ impl SoundFontBank {
         // Sort ascending so disk reads issue sequential forward seeks.
         missing.sort_unstable();
 
-        let file = File::open(&self.path).ok()?;
-        let mut reader = BufReader::new(file);
-        let mut raw_buf = Vec::new();
         let mut newly_decoded = Vec::with_capacity(missing.len());
-
-        for (start, end) in missing {
-            let sample_count = (end - start) as usize;
-            let byte_len = sample_count * 2;
-            let byte_offset = self.smpl_file_offset + (start as u64) * 2;
-
-            raw_buf.resize(byte_len, 0);
-            if reader.seek(SeekFrom::Start(byte_offset)).is_err() {
-                return None;
+        if let Some(ref mem) = self.memory_bytes {
+            for (start, end) in missing {
+                let sample_count = (end - start) as usize;
+                let byte_len = sample_count * 2;
+                let byte_offset = (self.smpl_file_offset + (start as u64) * 2) as usize;
+                let slice = mem.get(byte_offset..byte_offset + byte_len)?;
+                let mut pcm = Vec::with_capacity(sample_count);
+                for pair in slice.chunks_exact(2) {
+                    let s = i16::from_le_bytes([pair[0], pair[1]]);
+                    pcm.push((s as f32) / 32_768.0);
+                }
+                let arc = Arc::new(pcm);
+                resolved.insert((start, end), Arc::clone(&arc));
+                newly_decoded.push(((start, end), arc));
             }
-            if reader.read_exact(&mut raw_buf[..byte_len]).is_err() {
-                return None;
-            }
+        } else {
+            let file = File::open(&self.path).ok()?;
+            let mut reader = BufReader::new(file);
+            let mut raw_buf = Vec::new();
 
-            let mut pcm = Vec::with_capacity(sample_count);
-            for pair in raw_buf[..byte_len].chunks_exact(2) {
-                let s = i16::from_le_bytes([pair[0], pair[1]]);
-                pcm.push((s as f32) / 32_768.0);
+            for (start, end) in missing {
+                let sample_count = (end - start) as usize;
+                let byte_len = sample_count * 2;
+                let byte_offset = self.smpl_file_offset + (start as u64) * 2;
+
+                raw_buf.resize(byte_len, 0);
+                if reader.seek(SeekFrom::Start(byte_offset)).is_err() {
+                    return None;
+                }
+                if reader.read_exact(&mut raw_buf[..byte_len]).is_err() {
+                    return None;
+                }
+
+                let mut pcm = Vec::with_capacity(sample_count);
+                for pair in raw_buf[..byte_len].chunks_exact(2) {
+                    let s = i16::from_le_bytes([pair[0], pair[1]]);
+                    pcm.push((s as f32) / 32_768.0);
+                }
+                let arc = Arc::new(pcm);
+                resolved.insert((start, end), Arc::clone(&arc));
+                newly_decoded.push(((start, end), arc));
             }
-            let arc = Arc::new(pcm);
-            resolved.insert((start, end), Arc::clone(&arc));
-            newly_decoded.push(((start, end), arc));
         }
 
-        let mut cache = self.sample_cache.lock();
+        let mut cache = self.sample_cache.lock().unwrap_or_else(|e| e.into_inner());
         for (key, arc) in newly_decoded {
             let entry = cache.entry(key).or_insert(arc);
             resolved.insert(key, Arc::clone(entry));

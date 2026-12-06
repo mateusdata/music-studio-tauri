@@ -505,18 +505,32 @@ export function ArrangerTopbar({
         </div>
 
         <div className="meter-pill latency-pill">
-          <select
-            aria-label="Audio Buffer Size"
-            className="studio-select studio-select-sm latency-select"
-            disabled={bufferBusy}
-            value={String(bufferSize)}
-            onChange={(e) => onBufferSizeChange(Number(e.target.value))}
-            title="Buffer estrito em frames: sem dobrar, arredondar ou tentar outro tamanho. Se rejeitado, a saída fica parada com erro nos Logs."
-          >
-            <option value="256">256 buf</option>
-            <option value="512">512 buf</option>
-            <option value="1024">1024 buf</option>
-          </select>
+          {telemetry?.audio_backend?.startsWith("WebAudio") ? (
+            <select
+              aria-label="Audio Buffer Size"
+              className="studio-select studio-select-sm latency-select"
+              disabled
+              value={String(telemetry.buffer_size || 128)}
+              title="No navegador, o tamanho do bloco (quantum de 128 frames) é controlado automaticamente pelo Web Audio API (AudioWorklet)."
+            >
+              <option value={String(telemetry.buffer_size || 128)}>
+                {telemetry.buffer_size || 128} buf (Web)
+              </option>
+            </select>
+          ) : (
+            <select
+              aria-label="Audio Buffer Size"
+              className="studio-select studio-select-sm latency-select"
+              disabled={bufferBusy}
+              value={String(bufferSize)}
+              onChange={(e) => onBufferSizeChange(Number(e.target.value))}
+              title="Buffer estrito em frames: sem dobrar, arredondar ou tentar outro tamanho. Se rejeitado, a saída fica parada com erro nos Logs."
+            >
+              <option value="256">256 buf</option>
+              <option value="512">512 buf</option>
+              <option value="1024">1024 buf</option>
+            </select>
+          )}
           <span className="latency-readout" title={`Duração do callback observado: ${telemetry?.buffer_size ?? 0} frames ÷ ${telemetry?.sample_rate ?? 0} Hz × 1000. Não mede latência total tecla → som. Detalhes em Opções → Logs.`}>
             {telemetry?.audio_active && telemetry.buffer_size > 0 && telemetry.sample_rate > 0 ? `${(telemetry.buffer_size / telemetry.sample_rate * 1000).toFixed(1)} ms` : "— ms"}
           </span>

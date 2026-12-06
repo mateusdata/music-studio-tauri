@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+music-studio-core = { path = "../crates/music-studio-core", features = ["native-midi"] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,14 +22,3 @@ cpal = "0.15"
 midir = "0.10"
 hound = "3.5"
 parking_lot = "0.12"
-
-[profile.dev]
-opt-level = 2
-
-[profile.dev.package."*"]
-opt-level = 3
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
