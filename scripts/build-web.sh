@@ -6,6 +6,11 @@ cd "$ROOT_DIR"
 
 bash scripts/build-wasm.sh
 
+if [ ! -x node_modules/.bin/tsc ]; then
+  echo "[build-web] Installing Node dependencies (including devDependencies)..."
+  npm ci --include=dev
+fi
+
 echo "[build-web] Building Vite production bundle..."
 npm run build
 
