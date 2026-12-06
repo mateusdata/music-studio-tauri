@@ -8,8 +8,6 @@ import { VoicesSplitPanel } from "./components/VoicesSplitPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
 import { VirtualKeyboard } from "./components/VirtualKeyboard";
 import type {
-  CleanupReport,
-  DuplicateScan,
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
@@ -216,11 +214,18 @@ function mergePackageEntry(
   ];
 }
 
+interface ImportedFolderState {
+  folderPath: string;
+  folderName: string;
+  packages: MusicPackageEntry[];
+}
+
 export function App() {
   const [appMode, setAppMode] = useState<StudioAppMode>("music_studio");
   const [packages, setPackages] = useState<MusicPackageEntry[]>(() =>
     engineClient.isTauri() ? [] : createPreviewPackages(),
   );
+  const [importedMusicFolder, setImportedMusicFolder] = useState<ImportedFolderState | null>(null);
   const [kontaktPackages, setKontaktPackages] = useState<MusicPackageEntry[]>(() =>
     engineClient.isTauri()
       ? []
@@ -233,6 +238,9 @@ export function App() {
             format: "kontakt",
           },
         ],
+  );
+  const [importedKontaktFolder, setImportedKontaktFolder] = useState<ImportedFolderState | null>(
+    null,
   );
   const lastMusicPackagePath = useRef<string>("");
   const [arranger, setArranger] = useState<MusicPackageSummary>(() =>
@@ -277,8 +285,6 @@ export function App() {
   const midiEdited = useRef(false);
   const [toolsBusy, setToolsBusy] = useState(false);
   const toolsPending = useRef(false);
-  const [duplicateScan, setDuplicateScan] = useState<DuplicateScan | null>(null);
-  const [cleanupReport, setCleanupReport] = useState<CleanupReport | null>(null);
 
   useEffect(() => {
     if (!engineClient.isTauri()) return;
@@ -405,7 +411,9 @@ export function App() {
         nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
       }
       arrangerRevision.current++;
-      lastMusicPackagePath.current = nextState.file_path;
+      if (!importedMusicFolder) {
+        lastMusicPackagePath.current = nextState.file_path;
+      }
       setArranger(nextState);
       setStatusMsg(
         `Carregado ${nextState.file_name}: ${nextState.instruments.length} timbres e ${nextState.styles.length} estilo(s)`,
@@ -413,7 +421,7 @@ export function App() {
     } catch (err) {
       setStatusMsg(`Falha ao carregar pacote: ${String(err)}`);
     }
-  }, []);
+  }, [importedMusicFolder]);
 
   const handleLoadKontaktPackage = useCallback(async (filePath: string) => {
     if (!filePath) return;
@@ -434,14 +442,16 @@ export function App() {
       const nextState = await engineClient.loadKontaktPackage(filePath);
       arrangerRevision.current++;
       setArranger(nextState);
-      setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
+      if (!importedKontaktFolder) {
+        setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
+      }
       setStatusMsg(
         `Modo Kontakt: ${nextState.file_name} (${nextState.instruments.length} timbres, ${nextState.styles.length} ritmo(s))`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao carregar pacote Kontakt: ${String(err)}`);
     }
-  }, []);
+  }, [importedKontaktFolder]);
 
   const handlePickKontaktDialog = useCallback(async () => {
     if (!engineClient.isTauri()) {
@@ -459,12 +469,43 @@ export function App() {
       arrangerRevision.current++;
       setAppMode("kontakt");
       setArranger(nextState);
-      setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
+      if (!importedKontaktFolder) {
+        setKontaktPackages((prev) => mergePackageEntry(prev, nextState, "kontakt"));
+      }
       setStatusMsg(
         `Modo Kontakt: ${nextState.file_name} (${nextState.instruments.length} timbres, ${nextState.styles.length} ritmo(s))`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao importar pacote Kontakt: ${String(err)}`);
+    }
+  }, [importedKontaktFolder]);
+
+  const handlePickKontaktFolderDialog = useCallback(async () => {
+    if (!engineClient.isTauri()) {
+      setStatusMsg("Importador de pasta Kontakt disponível no aplicativo desktop Tauri");
+      return;
+    }
+    arrangerRevision.current++;
+    setStatusMsg("Selecionando pasta de pacotes Kontakt...");
+    try {
+      const result = await engineClient.pickKontaktFolderDialog();
+      if (!result) {
+        setStatusMsg("Seleção de pasta Kontakt cancelada.");
+        return;
+      }
+      arrangerRevision.current++;
+      setAppMode("kontakt");
+      setImportedKontaktFolder({
+        folderPath: result.folder_path,
+        folderName: result.folder_name,
+        packages: result.entries,
+      });
+      setArranger(result.summary);
+      setStatusMsg(
+        `Pasta Kontakt carregada: ${result.folder_name} (${result.entries.length} pacote(s))`,
+      );
+    } catch (err) {
+      setStatusMsg(`Falha ao carregar pasta Kontakt: ${String(err)}`);
     }
   }, []);
 
@@ -472,10 +513,14 @@ export function App() {
     async (nextMode: StudioAppMode) => {
       if (nextMode === appMode) return;
       if (nextMode === "kontakt") {
-        if (arranger.file_path && arranger.source_format !== "kontakt") {
+        if (arranger.file_path && arranger.source_format !== "kontakt" && !importedMusicFolder) {
           lastMusicPackagePath.current = arranger.file_path;
         }
         setAppMode("kontakt");
+        if (importedKontaktFolder && importedKontaktFolder.packages.length > 0) {
+          await handleLoadKontaktPackage(importedKontaktFolder.packages[0].file_path);
+          return;
+        }
         if (!engineClient.isTauri()) {
           const first = kontaktPackages[0];
           if (first) {
@@ -502,7 +547,10 @@ export function App() {
         }
       } else {
         setAppMode("music_studio");
-        const restorePath = lastMusicPackagePath.current || packages[0]?.file_path;
+        const restorePath =
+          importedMusicFolder?.packages[0]?.file_path ||
+          lastMusicPackagePath.current ||
+          packages[0]?.file_path;
         if (restorePath) {
           await handleLoadPackage(restorePath, false);
         }
@@ -512,6 +560,8 @@ export function App() {
       appMode,
       arranger.file_path,
       arranger.source_format,
+      importedKontaktFolder,
+      importedMusicFolder,
       kontaktPackages,
       packages,
       handleLoadKontaktPackage,
@@ -534,12 +584,42 @@ export function App() {
       }
       arrangerRevision.current++;
       setArranger(nextState);
-      setPackages((prev) => mergePackageEntry(prev, nextState, "music"));
+      if (!importedMusicFolder) {
+        setPackages((prev) => mergePackageEntry(prev, nextState, "music"));
+      }
       setStatusMsg(
         `Carregado ${nextState.file_name}: ${nextState.instruments.length} timbres e ${nextState.styles.length} estilo(s)`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao abrir arquivo .Music: ${String(err)}`);
+    }
+  }, [importedMusicFolder]);
+
+  const handlePickMusicFolderDialog = useCallback(async () => {
+    if (!engineClient.isTauri()) {
+      setStatusMsg("Importador de pasta .Music disponível no aplicativo desktop Tauri");
+      return;
+    }
+    arrangerRevision.current++;
+    setStatusMsg("Selecionando pasta de ritmos .Music...");
+    try {
+      const result = await engineClient.pickMusicFolderDialog();
+      if (!result) {
+        setStatusMsg("Seleção de pasta .Music cancelada.");
+        return;
+      }
+      arrangerRevision.current++;
+      setImportedMusicFolder({
+        folderPath: result.folder_path,
+        folderName: result.folder_name,
+        packages: result.entries,
+      });
+      setArranger(result.summary);
+      setStatusMsg(
+        `Pasta .Music carregada: ${result.folder_name} (${result.entries.length} ritmo(s))`,
+      );
+    } catch (err) {
+      setStatusMsg(`Falha ao carregar pasta .Music: ${String(err)}`);
     }
   }, []);
 
@@ -558,7 +638,9 @@ export function App() {
       }
       arrangerRevision.current++;
       setArranger(nextState);
-      setPackages((prev) => mergePackageEntry(prev, nextState, "sty"));
+      if (!importedMusicFolder) {
+        setPackages((prev) => mergePackageEntry(prev, nextState, "sty"));
+      }
       const sfInfo = nextState.soundfont_name ? ` • SF2: ${nextState.soundfont_name}` : "";
       setStatusMsg(
         `Carregado ${nextState.file_name}: ${nextState.styles.length} estilo(s) .STY${sfInfo}`,
@@ -566,7 +648,7 @@ export function App() {
     } catch (err) {
       setStatusMsg(`Falha ao abrir arquivo .STY: ${String(err)}`);
     }
-  }, []);
+  }, [importedMusicFolder]);
 
   const handlePickStyFolderDialog = useCallback(async () => {
     if (!engineClient.isTauri()) {
@@ -576,17 +658,21 @@ export function App() {
     arrangerRevision.current++;
     setStatusMsg("Selecionando pasta de ritmos .STY...");
     try {
-      const nextState = await engineClient.pickStyFolderDialog();
-      if (!nextState) {
+      const result = await engineClient.pickStyFolderDialog();
+      if (!result) {
         setStatusMsg("Seleção de pasta .STY cancelada.");
         return;
       }
       arrangerRevision.current++;
-      setArranger(nextState);
-      setPackages((prev) => mergePackageEntry(prev, nextState, "sty"));
-      const sfInfo = nextState.soundfont_name ? ` • SF2: ${nextState.soundfont_name}` : "";
+      setImportedMusicFolder({
+        folderPath: result.folder_path,
+        folderName: result.folder_name,
+        packages: result.entries,
+      });
+      setArranger(result.summary);
+      const sfInfo = result.summary.soundfont_name ? ` • SF2: ${result.summary.soundfont_name}` : "";
       setStatusMsg(
-        `Pasta .STY carregada (${nextState.styles.length} ritmo(s))${sfInfo}`,
+        `Pasta .STY carregada: ${result.folder_name} (${result.summary.styles.length} ritmo(s))${sfInfo}`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao carregar pasta .STY: ${String(err)}`);
@@ -998,34 +1084,60 @@ export function App() {
     await engineClient.saveCurrentConfiguration();
     setStatusMsg("Configuração atual salva.");
   });
+  const restoreMappedLibraryForMode = useCallback(
+    async (mode: StudioAppMode) => {
+      if (mode === "kontakt") {
+        let list = kontaktPackages;
+        if (list.length === 0 && engineClient.isTauri()) {
+          list = await engineClient.listKontaktPackages();
+          setKontaktPackages(list);
+        }
+        if (list.length > 0) {
+          await handleLoadKontaktPackage(list[0].file_path);
+        }
+      } else {
+        const mappedMatch = packages.find((p) => p.file_path === lastMusicPackagePath.current);
+        const restorePath = mappedMatch?.file_path || packages[0]?.file_path;
+        if (restorePath) {
+          await handleLoadPackage(restorePath, false);
+        }
+      }
+    },
+    [kontaktPackages, packages, handleLoadKontaktPackage, handleLoadPackage],
+  );
+
+  const handleClearImportedFolder = useCallback(async () => {
+    if (appMode === "kontakt") {
+      if (!importedKontaktFolder) return;
+      setImportedKontaktFolder(null);
+      await restoreMappedLibraryForMode("kontakt");
+      setStatusMsg("Pasta Kontakt limpa. Biblioteca mapeada restaurada.");
+    } else {
+      if (!importedMusicFolder) return;
+      setImportedMusicFolder(null);
+      await restoreMappedLibraryForMode("music_studio");
+      setStatusMsg("Pasta importada limpa. Biblioteca mapeada restaurada.");
+    }
+  }, [appMode, importedKontaktFolder, importedMusicFolder, restoreMappedLibraryForMode]);
+
   const handleClearConfiguration = () => {
-    if (!window.confirm("Remover somente a configuração salva? Os ajustes em uso não serão alterados.")) return;
+    const hadImportedFolder = Boolean(importedMusicFolder || importedKontaktFolder);
+    const confirmMsg = hadImportedFolder
+      ? "Remover a configuração salva e limpar a pasta importada atual?"
+      : "Remover somente a configuração salva? Os ajustes em uso não serão alterados.";
+    if (!window.confirm(confirmMsg)) return;
     void runTool(async () => {
       await engineClient.clearSavedConfiguration();
-      setStatusMsg("Configuração salva removida. Ajustes em uso preservados.");
-    });
-  };
-  const handleScanDuplicates = () => runTool(async () => {
-    setStatusMsg("Analisando conteúdo dos ritmos duplicados...");
-    const scan = await engineClient.scanStyleDuplicates();
-    setDuplicateScan(scan);
-    setStatusMsg("");
-  });
-  const handleCleanupDuplicates = () => {
-    if (!duplicateScan) return;
-    void runTool(async () => {
-      const report = await engineClient.cleanupStyleDuplicates(duplicateScan);
-      setCleanupReport(report);
-      setDuplicateScan(null);
-      setStatusMsg("");
-    });
-  };
-  const handleRestoreDuplicates = () => {
-    if (!cleanupReport?.manifest_path) return;
-    void runTool(async () => {
-      const report = await engineClient.restoreStyleDuplicates(cleanupReport.manifest_path);
-      setCleanupReport(report);
-      setStatusMsg("");
+      const shouldRestoreCurrentMode =
+        appMode === "kontakt" ? Boolean(importedKontaktFolder) : Boolean(importedMusicFolder);
+      setImportedMusicFolder(null);
+      setImportedKontaktFolder(null);
+      if (shouldRestoreCurrentMode) {
+        await restoreMappedLibraryForMode(appMode);
+        setStatusMsg("Configuração salva removida e pasta importada limpa.");
+      } else {
+        setStatusMsg("Configuração salva removida. Ajustes em uso preservados.");
+      }
     });
   };
 
@@ -1035,7 +1147,13 @@ export function App() {
     [activeStyle],
   );
 
-  const activePackageList = appMode === "kontakt" ? kontaktPackages : packages;
+  const displayedMusicPackages = importedMusicFolder ? importedMusicFolder.packages : packages;
+  const displayedKontaktPackages = importedKontaktFolder
+    ? importedKontaktFolder.packages
+    : kontaktPackages;
+  const activeImportedFolder = appMode === "kontakt" ? importedKontaktFolder : importedMusicFolder;
+  const activePackageList =
+    appMode === "kontakt" ? displayedKontaktPackages : displayedMusicPackages;
   const canStepStyle = arranger.styles.length > 1 || activePackageList.length > 1;
 
   const handleStepStyle = useCallback(
@@ -1128,8 +1246,8 @@ export function App() {
       <ArrangerTopbar
         appMode={appMode}
         onSwitchMode={handleSwitchMode}
-        packages={packages}
-        kontaktPackages={kontaktPackages}
+        packages={displayedMusicPackages}
+        kontaktPackages={displayedKontaktPackages}
         activePackagePath={arranger.file_path}
         styles={arranger.styles}
         activeStyleIndex={arranger.active_style_index}
@@ -1142,9 +1260,14 @@ export function App() {
         onLoadKontaktPackage={handleLoadKontaktPackage}
         onSelectStyle={handleSelectStyle}
         onPickMusicDialog={handlePickFileDialog}
+        onPickMusicFolderDialog={handlePickMusicFolderDialog}
         onPickStyDialog={handlePickStyDialog}
         onPickStyFolderDialog={handlePickStyFolderDialog}
         onPickKontaktDialog={handlePickKontaktDialog}
+        onPickKontaktFolderDialog={handlePickKontaktFolderDialog}
+        importedFolderName={activeImportedFolder?.folderName ?? null}
+        importedFolderPath={activeImportedFolder?.folderPath ?? null}
+        onClearImportedFolder={handleClearImportedFolder}
         onMidiConnect={handleMidiConnect}
         onOpenLogs={() => setLogsOpen(true)}
         onVelocitySettings={() => setVelocityOpen(true)}
@@ -1153,7 +1276,6 @@ export function App() {
         onResetInstruments={handleResetInstruments}
         onSaveConfiguration={handleSaveConfiguration}
         onClearConfiguration={handleClearConfiguration}
-        onScanDuplicates={handleScanDuplicates}
         toolsBusy={toolsBusy}
         bufferBusy={bufferBusy}
         onMasterVolumeChange={handleMasterVolumeChange}
@@ -1265,25 +1387,6 @@ export function App() {
         </section>
       </main>
 
-      {duplicateScan && (
-        <section className="library-action-panel" role="dialog" aria-label="Confirmar limpeza de ritmos">
-          <strong>{duplicateScan.redundant_files} arquivo(s) redundante(s) por conteúdo idêntico</strong>
-          <p>{duplicateScan.scanned_files} arquivo(s) analisado(s) em {duplicateScan.root}. {(duplicateScan.reclaimable_bytes / 1048576).toFixed(2)} MB recuperáveis.</p>
-          <p>Apenas cópias idênticas serão movidas para quarentena recuperável. Originais preservados.</p>
-          <button type="button" className="btn" disabled={toolsBusy || !duplicateScan.redundant_files} onClick={handleCleanupDuplicates}>Confirmar quarentena</button>
-          <button type="button" className="btn" disabled={toolsBusy} onClick={() => setDuplicateScan(null)}>Cancelar</button>
-        </section>
-      )}
-      {cleanupReport && (
-        <section className="library-action-panel" aria-label="Resultado da limpeza" role={cleanupReport.status === "recovery_required" || cleanupReport.errors.length ? "alert" : "status"}>
-          <strong>{cleanupReport.status === "recovery_required" ? "Recuperação necessária — limpeza não concluída" : cleanupReport.errors.length ? "Operação com erros" : cleanupReport.status === "rolled_back" ? "Operação revertida — nenhum arquivo removido" : cleanupReport.status === "restored" ? "Restauração concluída" : cleanupReport.status === "quarantined" ? "Quarentena concluída" : cleanupReport.status === "unchanged" ? "Nenhum arquivo movido" : `Estado da operação: ${cleanupReport.status}`}</strong>
-          <span>Movidos: {cleanupReport.moved_files} • Restaurados: {cleanupReport.restored_files}</span>
-          <code>Manifesto: {cleanupReport.manifest_path}</code>
-          {cleanupReport.errors.map((error, index) => <p key={index}>{error}</p>)}
-          <button type="button" className="btn" disabled={toolsBusy || !cleanupReport.manifest_path} onClick={handleRestoreDuplicates}>Desfazer quarentena</button>
-          <button type="button" className="btn" disabled={toolsBusy} onClick={() => setCleanupReport(null)}>Fechar</button>
-        </section>
-      )}
       <footer className="keyboard-dock">
         <VirtualKeyboard
           activeNotes={telemetry?.active_notes ?? []}

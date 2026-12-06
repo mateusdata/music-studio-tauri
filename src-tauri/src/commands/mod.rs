@@ -13,6 +13,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ImportedFolderResult {
+    pub folder_path: String,
+    pub folder_name: String,
+    pub entries: Vec<MusicPackageEntry>,
+    pub summary: MusicPackageSummary,
+}
+
+fn folder_display_name(dir: &str) -> String {
+    Path::new(dir)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(dir)
+        .to_string()
+}
+
 #[tauri::command]
 pub fn get_engine_snapshot(engine: State<Arc<AudioEngineManager>>) -> EngineSnapshot {
     engine.snapshot()
@@ -219,6 +236,52 @@ pub async fn pick_music_package_dialog(
     let summary = engine.load_music_package(&PathBuf::from(chosen))?;
     Ok(Some(summary))
     }).await.map_err(|e| format!("Falha na tarefa: {e}"))?
+}
+
+#[tauri::command]
+pub async fn pick_music_folder_dialog(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<Option<ImportedFolderResult>, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let default_dir = if Path::new(USER_DOCUMENTS_RHYTHMS_DIR).exists() {
+            format!("{}/", USER_DOCUMENTS_RHYTHMS_DIR)
+        } else {
+            "/home/data/Documents/".to_string()
+        };
+
+        let output = std::process::Command::new("/usr/bin/zenity")
+            .arg("--file-selection")
+            .arg("--directory")
+            .arg("--title=Selecionar Pasta de Ritmos .Music")
+            .arg(format!("--filename={}", default_dir))
+            .output()
+            .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {}", e))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let chosen_dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if chosen_dir.is_empty() {
+            return Ok(None);
+        }
+        let entries = crate::music_studio::list_music_folder_packages(Path::new(&chosen_dir));
+        if entries.is_empty() {
+            return Err(format!(
+                "Nenhum arquivo .Music encontrado em '{}'",
+                chosen_dir
+            ));
+        }
+        let summary = engine.load_music_package(&PathBuf::from(&entries[0].file_path))?;
+        Ok(Some(ImportedFolderResult {
+            folder_name: folder_display_name(&chosen_dir),
+            folder_path: chosen_dir,
+            entries,
+            summary,
+        }))
+    })
+    .await
+    .map_err(|e| format!("Falha na tarefa: {e}"))?
 }
 
 #[tauri::command]
@@ -438,7 +501,7 @@ pub async fn pick_sty_dialog(
 #[tauri::command]
 pub async fn pick_sty_folder_dialog(
     engine: State<'_, Arc<AudioEngineManager>>,
-) -> Result<Option<MusicPackageSummary>, String> {
+) -> Result<Option<ImportedFolderResult>, String> {
     let engine = Arc::clone(engine.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let default_dir = default_sty_dialog_dir();
@@ -479,7 +542,25 @@ pub async fn pick_sty_folder_dialog(
                 chosen_dir
             ));
         }
-        Ok(Some(engine.load_sty_files(&paths)?))
+        let summary = engine.load_sty_files(&paths)?;
+        let folder_name = folder_display_name(&chosen_dir);
+        let entries = vec![MusicPackageEntry {
+            file_name: summary.file_name.clone(),
+            file_path: summary.file_path.clone(),
+            size_mb: 0.0,
+            version: if summary.version.is_empty() {
+                "STY".to_string()
+            } else {
+                summary.version.clone()
+            },
+            format: "sty".to_string(),
+        }];
+        Ok(Some(ImportedFolderResult {
+            folder_path: chosen_dir,
+            folder_name,
+            entries,
+            summary,
+        }))
     })
     .await
     .map_err(|e| format!("Falha na tarefa: {e}"))?
@@ -673,6 +754,53 @@ pub async fn pick_kontakt_dialog(
             return Ok(None);
         }
         Ok(Some(engine.load_kontakt_package(&PathBuf::from(selected))?))
+    })
+    .await
+    .map_err(|e| format!("Falha na tarefa: {e}"))?
+}
+
+#[tauri::command]
+pub async fn pick_kontakt_folder_dialog(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<Option<ImportedFolderResult>, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let default_dir = if Path::new(crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR).exists() {
+            format!("{}/", crate::kontakt::USER_DOWNLOADS_KONTAKT_DIR)
+        } else if Path::new(crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR).exists() {
+            format!("{}/", crate::kontakt::USER_DOCUMENTS_KONTAKT_DIR)
+        } else {
+            "/home/data/Downloads/".to_string()
+        };
+        let output = std::process::Command::new("/usr/bin/zenity")
+            .arg("--file-selection")
+            .arg("--directory")
+            .arg("--title=Selecionar Pasta Kontakt (.NKM + .STY)")
+            .arg(format!("--filename={default_dir}"))
+            .output()
+            .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {e}"))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let chosen_dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if chosen_dir.is_empty() {
+            return Ok(None);
+        }
+        let entries = crate::kontakt::list_kontakt_packages_in_dir(Path::new(&chosen_dir));
+        if entries.is_empty() {
+            return Err(format!(
+                "Nenhum pacote Kontakt (.nkm + .STY) encontrado em '{}'",
+                chosen_dir
+            ));
+        }
+        let summary = engine.load_kontakt_package(&PathBuf::from(&entries[0].file_path))?;
+        Ok(Some(ImportedFolderResult {
+            folder_name: folder_display_name(&chosen_dir),
+            folder_path: chosen_dir,
+            entries,
+            summary,
+        }))
     })
     .await
     .map_err(|e| format!("Falha na tarefa: {e}"))?

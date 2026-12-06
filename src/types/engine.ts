@@ -302,6 +302,13 @@ export interface MusicPackageEntry {
   format?: "music" | "sty" | string;
 }
 
+export interface ImportedFolderResult {
+  folder_path: string;
+  folder_name: string;
+  entries: MusicPackageEntry[];
+  summary: MusicPackageSummary;
+}
+
 export interface MusicInstrumentSummary {
   index: number;
   name: string;

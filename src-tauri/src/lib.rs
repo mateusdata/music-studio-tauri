@@ -68,6 +68,7 @@ pub fn run() {
             commands::list_music_packages,
             commands::load_music_package,
             commands::pick_music_package_dialog,
+            commands::pick_music_folder_dialog,
             commands::import_instrument_file,
             commands::pick_instrument_dialog,
             commands::get_arranger_state,
@@ -95,6 +96,7 @@ pub fn run() {
             commands::list_kontakt_packages,
             commands::load_kontakt_package,
             commands::pick_kontakt_dialog,
+            commands::pick_kontakt_folder_dialog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Piano Tect Tauri application");

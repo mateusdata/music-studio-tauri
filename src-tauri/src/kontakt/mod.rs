@@ -1600,10 +1600,10 @@ fn scan_dir_for_kontakt(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntr
     }
 }
 
-/// Lists discovered Kontakt `.nkm` rhythm packs (and `.nki` instruments) in user directories.
-pub fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
+/// Lists discovered Kontakt `.nkm` rhythm packs inside a specific directory.
+pub fn list_kontakt_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
     let mut raw = Vec::new();
-    scan_dir_for_kontakt(Path::new(USER_DOWNLOADS_KONTAKT_DIR), 4, &mut raw);
+    scan_dir_for_kontakt(dir, 4, &mut raw);
 
     let mut seen = HashSet::new();
     let mut deduped = Vec::with_capacity(raw.len());
@@ -1630,6 +1630,11 @@ pub fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
             .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
     });
     deduped
+}
+
+/// Lists discovered Kontakt `.nkm` rhythm packs (and `.nki` instruments) in user directories.
+pub fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
+    list_kontakt_packages_in_dir(Path::new(USER_DOWNLOADS_KONTAKT_DIR))
 }
 
 #[cfg(test)]

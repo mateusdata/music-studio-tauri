@@ -9,6 +9,7 @@ import {
   Plus,
   Settings2,
   Volume2,
+  X,
 } from "lucide-react";
 import { SearchableSelect } from "./SearchableSelect";
 import type {
@@ -38,9 +39,14 @@ export interface ArrangerTopbarProps {
   onLoadKontaktPackage: (filePath: string) => void;
   onSelectStyle: (styleIndex: number) => void;
   onPickMusicDialog: () => void;
+  onPickMusicFolderDialog: () => void;
   onPickStyDialog: () => void;
   onPickStyFolderDialog: () => void;
   onPickKontaktDialog: () => void;
+  onPickKontaktFolderDialog: () => void;
+  importedFolderName?: string | null;
+  importedFolderPath?: string | null;
+  onClearImportedFolder: () => void;
   onMidiConnect: (portName: string) => void;
   onExportWav: () => void;
   onOpenLogs: () => void;
@@ -49,7 +55,6 @@ export interface ArrangerTopbarProps {
   onResetInstruments: () => void;
   onSaveConfiguration: () => void;
   onClearConfiguration: () => void;
-  onScanDuplicates: () => void;
   toolsBusy: boolean;
   bufferBusy: boolean;
   onMasterVolumeChange: (nextDb: number) => void;
@@ -106,9 +111,14 @@ export function ArrangerTopbar({
   onLoadKontaktPackage,
   onSelectStyle,
   onPickMusicDialog,
+  onPickMusicFolderDialog,
   onPickStyDialog,
   onPickStyFolderDialog,
   onPickKontaktDialog,
+  onPickKontaktFolderDialog,
+  importedFolderName,
+  importedFolderPath,
+  onClearImportedFolder,
   onMidiConnect,
   onExportWav,
   onOpenLogs,
@@ -117,7 +127,6 @@ export function ArrangerTopbar({
   onResetInstruments,
   onSaveConfiguration,
   onClearConfiguration,
-  onScanDuplicates,
   toolsBusy,
   bufferBusy,
   onMasterVolumeChange,
@@ -141,7 +150,10 @@ export function ArrangerTopbar({
     }
     return packages
       .filter(
-        (pkg) => formatFilter === "all" || getPackageFormat(pkg) === formatFilter,
+        (pkg) =>
+          Boolean(importedFolderName) ||
+          formatFilter === "all" ||
+          getPackageFormat(pkg) === formatFilter,
       )
       .map((pkg) => ({
         value: pkg.file_path,
@@ -149,7 +161,7 @@ export function ArrangerTopbar({
         sublabel: formatPackageSublabel(pkg),
         searchText: pkg.file_path,
       }));
-  }, [isKontaktMode, kontaktPackages, packages, formatFilter]);
+  }, [isKontaktMode, kontaktPackages, packages, formatFilter, importedFolderName]);
 
   const styleOptions = useMemo(
     () =>
@@ -213,15 +225,26 @@ export function ArrangerTopbar({
           </summary>
           <div className="tools-menu-content">
             {isKontaktMode ? (
-              <button
-                type="button"
-                className="btn btn-kontakt"
-                aria-label="Importar Kontakt"
-                onClick={onPickKontaktDialog}
-                title="Importar pacote Kontakt (.nkm / .nki)"
-              >
-                <FolderOpen size={13} /> Importar Kontakt
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-kontakt"
+                  aria-label="Importar Kontakt"
+                  onClick={onPickKontaktDialog}
+                  title="Importar pacote Kontakt (.nkm / .nki)"
+                >
+                  <FolderOpen size={13} /> Importar Kontakt
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-kontakt"
+                  aria-label="Pasta Kontakt"
+                  onClick={onPickKontaktFolderDialog}
+                  title="Carregar pasta inteira de pacotes Kontakt (.nkm + .STY)"
+                >
+                  <FolderOpen size={13} /> Pasta Kontakt
+                </button>
+              </>
             ) : (
               <>
                 <button
@@ -230,7 +253,17 @@ export function ArrangerTopbar({
                   onClick={onPickMusicDialog}
                   title="Abrir pasta do Linux para importar .Music"
                 >
-                  <FolderOpen size={13} /> Importar .Music
+                  <FileMusic size={13} /> Importar .Music
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  aria-label="Pasta .Music"
+                  onClick={onPickMusicFolderDialog}
+                  title="Carregar pasta inteira de ritmos .Music (temporário)"
+                >
+                  <FolderOpen size={13} /> Pasta .Music
                 </button>
 
                 <button
@@ -254,9 +287,22 @@ export function ArrangerTopbar({
                     setFormatFilter("all");
                     onPickStyFolderDialog();
                   }}
-                  title="Carregar pasta inteira de ritmos .STY"
+                  title="Carregar pasta inteira de ritmos .STY (temporário)"
                 >
                   <FolderOpen size={13} /> Pasta .STY
+                </button>
+              </>
+            )}
+            {importedFolderName && (
+              <>
+                <div className="tools-menu-divider" />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={onClearImportedFolder}
+                  title="Limpar pasta importada e voltar para a pasta mapeada"
+                >
+                  <X size={13} /> Limpar pasta
                 </button>
               </>
             )}
@@ -293,7 +339,6 @@ export function ArrangerTopbar({
             <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onSaveConfiguration}>Salvar configuração atual</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onClearConfiguration}>Remover configuração salva</button>
-            <button type="button" className="btn" disabled={toolsBusy} onClick={onScanDuplicates}>Limpar ritmos duplicados</button>
             <button type="button" className="btn" onClick={onExportWav}><Disc size={13} /> Exportar WAV</button>
           </div>
         </details>
@@ -325,7 +370,7 @@ export function ArrangerTopbar({
           </button>
         </div>
 
-        {!isKontaktMode && (
+        {!isKontaktMode && !importedFolderName && (
           <div
             className="format-filter-pills"
             role="group"
@@ -342,6 +387,25 @@ export function ArrangerTopbar({
                 {opt.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {importedFolderName && (
+          <div
+            className={`imported-folder-chip ${isKontaktMode ? "imported-folder-chip-kontakt" : ""}`}
+            title={`Pasta importada (temporária): ${importedFolderPath ?? importedFolderName}`}
+          >
+            <FolderOpen size={12} />
+            <span className="imported-folder-name">{importedFolderName}</span>
+            <button
+              type="button"
+              className="imported-folder-clear-btn"
+              aria-label="Fechar pasta importada"
+              title="Limpar pasta importada e voltar para a pasta mapeada"
+              onClick={onClearImportedFolder}
+            >
+              <X size={12} />
+            </button>
           </div>
         )}
 

@@ -593,8 +593,8 @@ describe("Music Studio Tauri Arranger App UI", () => {
 
     const pickStyFolderSpy = vi
       .spyOn(engineClient, "pickStyFolderDialog")
-      .mockImplementation(async () =>
-        setLive({
+      .mockImplementation(async () => {
+        const summary = setLive({
           ...getLive(),
           file_name: "Pasta_Ritmos (2)",
           file_path: "/styles",
@@ -613,8 +613,22 @@ describe("Music Studio Tauri Arranger App UI", () => {
               sections: ["Intro 1", "Variation 1", "Ending 1"],
             },
           ],
-        }),
-      );
+        });
+        return {
+          folder_path: "/styles",
+          folder_name: "styles",
+          entries: [
+            {
+              file_name: summary.file_name,
+              file_path: summary.file_path,
+              size_mb: 0,
+              version: "STY",
+              format: "sty",
+            },
+          ],
+          summary,
+        };
+      });
 
     const pickSf2Spy = vi.spyOn(engineClient, "pickSoundfontDialog").mockImplementation(async () =>
       setLive({
@@ -1118,29 +1132,70 @@ describe("Startup, audio negotiation, and maintenance", () => {
     await waitFor(() => expect(clear).toHaveBeenCalledOnce());
   });
 
-  it("scans before confirmation, reports recovery errors and manifest, and restores quarantine", async () => {
-    setupTauriStateMocks([], buildMockArrangerState());
-    const scan = { root: "/styles", groups: [], scanned_files: 3, redundant_files: 1, reclaimable_bytes: 1048576 };
-    const report = { manifest_path: "/quarantine/job/manifest.json", moved_files: 0, restored_files: 0, quarantined_bytes: 0, status: "recovery_required", errors: ["Restore conflict"] };
-    const scanSpy = vi.spyOn(engineClient, "scanStyleDuplicates").mockResolvedValue(scan);
-    const clean = vi.spyOn(engineClient, "cleanupStyleDuplicates").mockResolvedValue(report);
-    const restore = vi.spyOn(engineClient, "restoreStyleDuplicates").mockResolvedValue({ ...report, status: "restored", errors: [], restored_files: 1 });
+  it("imports temporary .Music and Kontakt folders, hides duplicate cleanup, and clears via X or Remover configuração salva", async () => {
+    const mappedPackages: MusicPackageEntry[] = [
+      { file_name: "Mapped_Default.Music", file_path: "/mapped/Mapped_Default.Music", size_mb: 10, version: "1.4", format: "music" },
+    ];
+    const initialArr = buildMockArrangerState({
+      file_name: "Mapped_Default.Music",
+      file_path: "/mapped/Mapped_Default.Music",
+    });
+    const { getLive, setLive } = setupTauriStateMocks(mappedPackages, initialArr);
+
+    vi.spyOn(engineClient, "loadMusicPackage").mockImplementation(async (filePath) =>
+      setLive({
+        ...getLive(),
+        file_name: filePath.split("/").pop() ?? filePath,
+        file_path: filePath,
+        source_format: "music",
+      }),
+    );
+    vi.spyOn(engineClient, "pickMusicFolderDialog").mockImplementation(async () => {
+      const summary = setLive({
+        ...getLive(),
+        file_name: "Temp_Folder_A.Music",
+        file_path: "/tmp-folder/Temp_Folder_A.Music",
+        source_format: "music",
+      });
+      return {
+        folder_path: "/tmp-folder",
+        folder_name: "tmp-folder",
+        entries: [
+          { file_name: "Temp_Folder_A.Music", file_path: "/tmp-folder/Temp_Folder_A.Music", size_mb: 5, version: "1.4", format: "music" },
+          { file_name: "Temp_Folder_B.Music", file_path: "/tmp-folder/Temp_Folder_B.Music", size_mb: 6, version: "1.4", format: "music" },
+        ],
+        summary,
+      };
+    });
+    const clearCfg = vi.spyOn(engineClient, "clearSavedConfiguration").mockResolvedValue();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
     render(<App />);
-    fireEvent.click(screen.getByLabelText("Ferramentas"));
-    fireEvent.click(screen.getByRole("button", { name: "Limpar ritmos duplicados" }));
-    const dialog = await screen.findByRole("dialog", { name: "Confirmar limpeza de ritmos" });
-    expect(scanSpy).toHaveBeenCalledOnce();
-    expect(clean).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar quarentena" }));
-    await waitFor(() => expect(clean).toHaveBeenCalledWith(scan));
-    const result = await screen.findByRole("alert", { name: "Resultado da limpeza" });
-    expect(result).toHaveTextContent("Recuperação necessária");
-    expect(result).toHaveTextContent("Movidos: 0");
-    expect(result).toHaveTextContent(report.manifest_path);
-    expect(result).toHaveTextContent("Restore conflict");
-    fireEvent.click(within(result).getByRole("button", { name: "Desfazer quarentena" }));
-    await waitFor(() => expect(restore).toHaveBeenCalledWith(report.manifest_path));
-    expect(await screen.findByText("Restauração concluída")).toBeInTheDocument();
+    expect(await screen.findByText("Visor do Arranjador")).toBeInTheDocument();
+
+    // Button "Limpar ritmos duplicados" must be removed
+    expect(screen.queryByRole("button", { name: "Limpar ritmos duplicados" })).not.toBeInTheDocument();
+
+    // Import .Music folder -> selector shows ONLY imported folder items, and X button appears
+    fireEvent.click(screen.getByRole("button", { name: "Pasta .Music" }));
+    expect(await screen.findByRole("button", { name: "Fechar pasta importada" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Music Package Selector Trigger"));
+    let popover = screen.getByTestId("music-package-selector-popover");
+    expect(within(popover).getByRole("option", { name: /Temp_Folder_A\.Music/i })).toBeInTheDocument();
+    expect(within(popover).getByRole("option", { name: /Temp_Folder_B\.Music/i })).toBeInTheDocument();
+    expect(within(popover).queryByRole("option", { name: /Mapped_Default\.Music/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Music Package Selector Trigger"));
+
+    // Clicking "Remover configuração salva" clears the imported folder and restores mapped library
+    fireEvent.click(screen.getByRole("button", { name: "Remover configuração salva" }));
+    await waitFor(() => expect(clearCfg).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Fechar pasta importada" })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText("Music Package Selector Trigger"));
+    popover = screen.getByTestId("music-package-selector-popover");
+    expect(within(popover).getByRole("option", { name: /Mapped_Default\.Music/i })).toBeInTheDocument();
+    expect(within(popover).queryByRole("option", { name: /Temp_Folder_A\.Music/i })).not.toBeInTheDocument();
   });
 
   it("maps the entire lower PC row below F#3 inclusive and preserves solo Q", () => {

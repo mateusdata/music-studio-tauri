@@ -1888,6 +1888,31 @@ pub fn list_music_packages_in_dir(dir: &Path) -> Vec<MusicPackageEntry> {
     entries
 }
 
+pub fn list_music_folder_packages(dir: &Path) -> Vec<MusicPackageEntry> {
+    let mut raw = Vec::new();
+    scan_dir_for_packages(dir, 4, &mut raw);
+
+    let mut seen_paths = HashSet::new();
+    let mut deduped = Vec::with_capacity(raw.len());
+    for entry in raw {
+        if entry.format != "music" {
+            continue;
+        }
+        let canon = std::fs::canonicalize(&entry.file_path)
+            .unwrap_or_else(|_| PathBuf::from(&entry.file_path));
+        if seen_paths.insert(canon) {
+            deduped.push(entry);
+        }
+    }
+    deduped.sort_by(|a, b| {
+        a.file_name
+            .to_lowercase()
+            .cmp(&b.file_name.to_lowercase())
+            .then_with(|| a.file_path.to_lowercase().cmp(&b.file_path.to_lowercase()))
+    });
+    deduped
+}
+
 pub fn list_all_music_packages() -> Vec<MusicPackageEntry> {
     let mut raw = Vec::new();
     scan_dir_for_packages(Path::new(USER_DOCUMENTS_RHYTHMS_DIR), 2, &mut raw);

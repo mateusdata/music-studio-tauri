@@ -5,6 +5,7 @@ import type {
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
+  ImportedFolderResult,
   MidiConfig,
   MidiPortInfo,
   MidiTransportState,
@@ -120,6 +121,10 @@ export const engineClient = {
     return invoke<MusicPackageSummary | null>("pick_music_package_dialog");
   },
 
+  async pickMusicFolderDialog(): Promise<ImportedFolderResult | null> {
+    return invoke<ImportedFolderResult | null>("pick_music_folder_dialog");
+  },
+
   async listKontaktPackages(): Promise<MusicPackageEntry[]> {
     return invoke<MusicPackageEntry[]>("list_kontakt_packages");
   },
@@ -130,6 +135,10 @@ export const engineClient = {
 
   async pickKontaktDialog(): Promise<MusicPackageSummary | null> {
     return invoke<MusicPackageSummary | null>("pick_kontakt_dialog");
+  },
+
+  async pickKontaktFolderDialog(): Promise<ImportedFolderResult | null> {
+    return invoke<ImportedFolderResult | null>("pick_kontakt_folder_dialog");
   },
 
   async resetArrangerInstruments(): Promise<MusicPackageSummary> {
@@ -244,8 +253,8 @@ export const engineClient = {
     return invoke<MusicPackageSummary | null>("pick_sty_dialog");
   },
 
-  async pickStyFolderDialog(): Promise<MusicPackageSummary | null> {
-    return invoke<MusicPackageSummary | null>("pick_sty_folder_dialog");
+  async pickStyFolderDialog(): Promise<ImportedFolderResult | null> {
+    return invoke<ImportedFolderResult | null>("pick_sty_folder_dialog");
   },
 
   async loadSoundfontFile(path: string): Promise<MusicPackageSummary> {

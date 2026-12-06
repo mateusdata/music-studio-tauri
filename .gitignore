@@ -18,3 +18,4 @@ src-tauri/gen/
 *.log
 *.wav
 .DS_Store
+*.mid
