@@ -1463,6 +1463,17 @@ export function App() {
             }
           }}
         />
+        <div className="app-build-version" aria-label="Versão de compilação">
+          <span>
+            Piangutec v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}
+          </span>
+          <span className="app-build-sep">•</span>
+          <span>
+            build {typeof __BUILD_COMMIT__ !== "undefined" ? __BUILD_COMMIT__ : "local"}
+          </span>
+          <span className="app-build-sep">•</span>
+          <span>{engineClient.isTauri() ? "Desktop" : "Web"}</span>
+        </div>
       </footer>
     </div>
   );

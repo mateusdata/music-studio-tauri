@@ -2925,3 +2925,20 @@ body,
 .log-entry pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; font: inherit; font-size: 12px; }
 .log-error pre { color: #f4aaaa; }
 .logs-actions { display: flex; justify-content: flex-end; }
+
+.app-build-version {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 10px 3px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: rgba(203, 213, 225, 0.55);
+  user-select: text;
+  letter-spacing: 0.02em;
+}
+
+.app-build-sep {
+  opacity: 0.45;
+}

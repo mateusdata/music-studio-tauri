@@ -19,6 +19,7 @@ import {
   extractRootFolderName,
   getRelativePath,
   packBinaryFiles,
+  packBrowserFilesStreaming,
   pickBrowserDirectory,
   pickBrowserFiles,
   triggerWavDownload,
@@ -579,20 +580,8 @@ export class WebEngineAdapter {
     }
     const { bundle } = stored;
     const nkmBuf = await bundle.nkmFile.arrayBuffer();
-    const sampleItems = await Promise.all(
-      bundle.sampleFiles.map(async (f) => ({
-        name: f.name,
-        bytes: await f.arrayBuffer(),
-      })),
-    );
-    const styleItems = await Promise.all(
-      bundle.styleFiles.map(async (f) => ({
-        name: f.name,
-        bytes: await f.arrayBuffer(),
-      })),
-    );
-    const packedSamples = packBinaryFiles(sampleItems);
-    const packedStyles = packBinaryFiles(styleItems);
+    const packedSamples = await packBrowserFilesStreaming(bundle.sampleFiles);
+    const packedStyles = await packBrowserFilesStreaming(bundle.styleFiles);
 
     const summary = await this.rpc<MusicPackageSummary>(
       "load_kontakt_package_packed",

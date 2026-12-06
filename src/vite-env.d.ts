@@ -1,11 +1,4 @@
 /// <reference types="vite/client" />
 
-declare module "*?worker&url" {
-  const src: string;
-  export default src;
-}
-
-declare module "*.wasm?url" {
-  const src: string;
-  export default src;
-}
+declare const __APP_VERSION__: string;
+declare const __BUILD_COMMIT__: string;

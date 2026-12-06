@@ -31,6 +31,12 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
   private engine: WasmStudioEngine | null = null;
   private wasmMemory: WebAssembly.Memory | null = null;
   private blockCounter = 0;
+  private cachedMemBuf: ArrayBufferLike | null = null;
+  private cachedPtrL = 0;
+  private cachedPtrR = 0;
+  private cachedFrames = 0;
+  private cachedViewL: Float32Array | null = null;
+  private cachedViewR: Float32Array | null = null;
 
   constructor() {
     super();
@@ -327,13 +333,28 @@ class MusicStudioWorkletProcessor extends AudioWorkletProcessor {
 
     const frames = outL.length;
     this.engine.render_frames(frames);
-    // Read directly from Wasm linear memory: zero malloc, zero free, zero JSON in audio callback.
+    // Reuse cached Float32Array views over Wasm linear memory to avoid per-quantum GC jitter.
     const memBuf = this.wasmMemory.buffer;
-    const viewL = new Float32Array(memBuf, this.engine.out_l_ptr(), frames);
-    outL.set(viewL);
+    const ptrL = this.engine.out_l_ptr();
+    const ptrR = this.engine.out_r_ptr();
+    if (
+      memBuf !== this.cachedMemBuf ||
+      ptrL !== this.cachedPtrL ||
+      ptrR !== this.cachedPtrR ||
+      frames !== this.cachedFrames ||
+      !this.cachedViewL ||
+      !this.cachedViewR
+    ) {
+      this.cachedMemBuf = memBuf;
+      this.cachedPtrL = ptrL;
+      this.cachedPtrR = ptrR;
+      this.cachedFrames = frames;
+      this.cachedViewL = new Float32Array(memBuf, ptrL, frames);
+      this.cachedViewR = new Float32Array(memBuf, ptrR, frames);
+    }
+    outL.set(this.cachedViewL);
     if (outR) {
-      const viewR = new Float32Array(memBuf, this.engine.out_r_ptr(), frames);
-      outR.set(viewR);
+      outR.set(this.cachedViewR);
     }
 
     this.blockCounter++;
