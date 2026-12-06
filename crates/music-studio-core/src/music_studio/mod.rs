@@ -3591,9 +3591,22 @@ impl MusicStudioArrangerEngine {
         self.package.is_some()
     }
 
+    /// Releases the currently loaded package and all active sampler voices immediately
+    /// so multi-gigabyte sample buffers (e.g. Kontakt kits) are freed before loading another pack.
+    pub fn unload_package(&mut self) {
+        self.all_notes_off();
+        self.voices.clear();
+        self.pending_triggers.clear();
+        self.rhythm_playing = false;
+        self.current_tick = 0.0;
+        self.pending_section = None;
+        self.package = None;
+    }
+
     pub fn load_package(&mut self, mut pkg: Arc<LoadedMusicPackage>) {
         let was_playing = self.rhythm_playing && self.package.is_some();
         self.all_notes_off();
+        self.voices.clear();
         self.rhythm_playing = was_playing && !pkg.styles.is_empty();
         self.current_tick = 0.0;
         self.pending_section = None;

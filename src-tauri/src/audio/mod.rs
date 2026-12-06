@@ -29,6 +29,19 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_linux_heap() {
+    extern "C" {
+        fn malloc_trim(pad: usize) -> std::ffi::c_int;
+    }
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn trim_linux_heap() {}
+
 // Strict policy: one exact backend buffer request; never double, round or fall back.
 fn fixed_buffer_candidates(requested: u32, range: Option<(u32, u32)>) -> Vec<u32> {
     if range.map(|(min, max)| requested >= min && requested <= max).unwrap_or(true) {
@@ -75,6 +88,7 @@ pub enum AudioCommand {
     UpdateParams(Box<EngineParams>),
     UpdateInstrument(Box<InstrumentModel>),
     LoadMusicPackage(Arc<LoadedMusicPackage>),
+    UnloadMusicPackage(Sender<()>),
     ImportInstrument {
         instrument: Box<LoadedInstrument>,
         assign_upper1: bool,
@@ -429,6 +443,10 @@ fn process_audio_command(
             arranger.load_package(pkg);
             arranger.set_master_gain_db(params.volume_db);
             full_summary_dirty = true;
+        }
+        AudioCommand::UnloadMusicPackage(reply) => {
+            arranger.unload_package();
+            let _ = reply.send(());
         }
         AudioCommand::ImportInstrument {
             instrument,
@@ -1629,7 +1647,23 @@ impl AudioEngineManager {
         *self.shared.active_music_package.write() = Some(Arc::clone(&pkg_arc));
         *self.shared.arranger_summary.write() = summary.clone();
         let _ = self.cmd_tx.lock().send(AudioCommand::LoadMusicPackage(pkg_arc));
+        trim_linux_heap();
         summary
+    }
+
+    fn release_active_package_before_heavy_load(&self) {
+        let _operation = self.operation_lock.lock();
+        *self.shared.active_music_package.write() = None;
+        let (reply, response) = mpsc::channel();
+        if self
+            .cmd_tx
+            .lock()
+            .send(AudioCommand::UnloadMusicPackage(reply))
+            .is_ok()
+        {
+            let _ = response.recv_timeout(std::time::Duration::from_millis(250));
+        }
+        trim_linux_heap();
     }
 
     pub fn load_music_package(&self, path: &PathBuf) -> Result<MusicPackageSummary, String> {
@@ -1667,6 +1701,11 @@ impl AudioEngineManager {
     pub fn load_kontakt_package(&self, path: &PathBuf) -> Result<MusicPackageSummary, String> {
         self.asset_revision.fetch_add(1, Ordering::SeqCst);
         let _assets = self.asset_lock.lock();
+        // Fast metadata check (<10 ms) before releasing the previous package so an invalid path
+        // does not clear what is currently playing.
+        crate::kontakt::parse_kontakt_file(path)?;
+        // Free previous multi-GB sample buffers before decoding the new Kontakt pack to prevent 2x RAM spikes.
+        self.release_active_package_before_heavy_load();
         let parsed = crate::kontakt::build_kontakt_package(path, &[])?;
         let _operation = self.operation_lock.lock();
         self.package_uses_soundfont.store(false, Ordering::Relaxed);

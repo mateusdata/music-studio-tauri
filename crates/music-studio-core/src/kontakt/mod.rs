@@ -1020,11 +1020,15 @@ fn is_drum_program_name(name: &str) -> bool {
         || up.contains("KIT")
 }
 
+type CachedPcm = (Arc<Vec<f32>>, Arc<Vec<f32>>, u32);
+type TrimmedSliceCache = HashMap<(String, usize, usize), (Arc<Vec<f32>>, Arc<Vec<f32>>)>;
+
 fn decode_program_zones_with_loader(
     prog: &KontaktProgramMeta,
     is_drum: bool,
     filenames: &[String],
-    mut resolve_pcm: impl FnMut(&str) -> Option<Arc<(Vec<f32>, Vec<f32>, u32)>>,
+    trimmed_cache: &mut TrimmedSliceCache,
+    mut resolve_pcm: impl FnMut(&str) -> Option<CachedPcm>,
 ) -> Vec<SampleZone> {
     let mut zones = Vec::with_capacity(prog.zones.len());
     let prog_pan_i = (prog.pan * 100.0).round() as i32;
@@ -1050,10 +1054,10 @@ fn decode_program_zones_with_loader(
         let Some(fname) = filenames.get(z.filename_idx) else {
             continue;
         };
-        let Some(pcm) = resolve_pcm(fname) else {
+        let Some((full_l, full_r, pcm_sr)) = resolve_pcm(fname) else {
             continue;
         };
-        let raw_len = pcm.0.len();
+        let raw_len = full_l.len();
         if raw_len < 4 {
             continue;
         }
@@ -1066,32 +1070,50 @@ fn decode_program_zones_with_loader(
             raw_len
         };
 
-        let mut sliced_l = pcm.0[s_start..s_end].to_vec();
-        let mut sliced_r = if pcm.1.len() >= s_end {
-            pcm.1[s_start..s_end].to_vec()
+        let is_mono = Arc::ptr_eq(&full_l, &full_r) || full_r.is_empty();
+        let (pcm_l, pcm_r, sliced_len) = if s_start == 0 && s_end == raw_len {
+            // Zero-copy sharing: reuse the decoded Arc buffers directly across zones/groups.
+            let r = if is_mono {
+                Arc::clone(&full_l)
+            } else {
+                Arc::clone(&full_r)
+            };
+            (full_l, r, raw_len)
         } else {
-            Vec::new()
-        };
-        // Short 32-sample de-click fade-in when trimmed mid-waveform
-        if s_start > 0 {
-            let fade = sliced_l.len().min(32);
-            for i in 0..fade {
-                let w = i as f32 / fade as f32;
-                sliced_l[i] *= w;
-                if i < sliced_r.len() {
-                    sliced_r[i] *= w;
+            let trim_key = (fname.to_lowercase(), s_start, s_end);
+            if let Some((cached_l, cached_r)) = trimmed_cache.get(&trim_key) {
+                (Arc::clone(cached_l), Arc::clone(cached_r), cached_l.len())
+            } else {
+                let mut sliced_l = full_l[s_start..s_end].to_vec();
+                let mut sliced_r = if !is_mono && full_r.len() >= s_end {
+                    full_r[s_start..s_end].to_vec()
+                } else {
+                    Vec::new()
+                };
+                // Short 32-sample de-click fade-in when trimmed mid-waveform
+                if s_start > 0 {
+                    let fade = sliced_l.len().min(32);
+                    for i in 0..fade {
+                        let w = i as f32 / fade as f32;
+                        sliced_l[i] *= w;
+                        if i < sliced_r.len() {
+                            sliced_r[i] *= w;
+                        }
+                    }
                 }
+                let len = sliced_l.len();
+                let arc_l = Arc::new(sliced_l);
+                let arc_r = if sliced_r.is_empty() {
+                    Arc::clone(&arc_l)
+                } else {
+                    Arc::new(sliced_r)
+                };
+                trimmed_cache.insert(trim_key, (Arc::clone(&arc_l), Arc::clone(&arc_r)));
+                (arc_l, arc_r, len)
             }
-        }
-        let sliced_len = sliced_l.len();
-        let pcm_l = Arc::new(sliced_l);
-        let pcm_r = if sliced_r.is_empty() {
-            Arc::clone(&pcm_l)
-        } else {
-            Arc::new(sliced_r)
         };
 
-        let sr = if pcm.2 > 0 { pcm.2 } else { z.sample_rate };
+        let sr = if pcm_sr > 0 { pcm_sr } else { z.sample_rate };
         let z_tune = if z.tune > 0.1 && z.tune < 16.0 {
             z.tune as f64
         } else {
@@ -1203,27 +1225,41 @@ pub fn build_kontakt_package(
     let mut sample_index = HashMap::new();
     index_sample_files_in_dir(base_dir, 3, &mut sample_index);
 
-    let mut pcm_cache: HashMap<PathBuf, Arc<(Vec<f32>, Vec<f32>, u32)>> = HashMap::new();
+    let mut pcm_cache: HashMap<PathBuf, CachedPcm> = HashMap::new();
+    let mut trimmed_cache: TrimmedSliceCache = HashMap::new();
 
     let mut decoded_progs: Vec<(KontaktProgramMeta, Vec<SampleZone>, bool)> = Vec::new();
     for prog in &multi.programs {
         let is_drum = prog.midi_channel == 9
             || prog.midi_channel == 10
             || is_drum_program_name(&prog.name);
-        let zones = decode_program_zones_with_loader(prog, is_drum, &multi.filenames, |fname| {
-            let path = sample_index.get(&fname.to_lowercase())?;
-            if let Some(cached) = pcm_cache.get(path) {
-                return Some(Arc::clone(cached));
-            }
-            let tup = decode_sample_file(path).ok()?;
-            let arc = Arc::new(tup);
-            pcm_cache.insert(path.clone(), Arc::clone(&arc));
-            Some(arc)
-        });
+        let zones = decode_program_zones_with_loader(
+            prog,
+            is_drum,
+            &multi.filenames,
+            &mut trimmed_cache,
+            |fname| {
+                let path = sample_index.get(&fname.to_lowercase())?;
+                if let Some((l, r, sr)) = pcm_cache.get(path) {
+                    return Some((Arc::clone(l), Arc::clone(r), *sr));
+                }
+                let (l, r, sr) = decode_sample_file(path).ok()?;
+                let arc_l = Arc::new(l);
+                let arc_r = if r.is_empty() {
+                    Arc::clone(&arc_l)
+                } else {
+                    Arc::new(r)
+                };
+                pcm_cache.insert(path.clone(), (Arc::clone(&arc_l), Arc::clone(&arc_r), sr));
+                Some((arc_l, arc_r, sr))
+            },
+        );
         if !zones.is_empty() {
             decoded_progs.push((prog.clone(), zones, is_drum));
         }
     }
+    drop(pcm_cache);
+    drop(trimmed_cache);
     if decoded_progs.is_empty() {
         return Err(format!(
             "Nenhum sample (.ncw/.wav) carregável encontrado para '{}'",
@@ -1283,27 +1319,41 @@ pub fn build_kontakt_package_from_memory(
         }
     }
 
-    let mut pcm_cache: HashMap<String, Arc<(Vec<f32>, Vec<f32>, u32)>> = HashMap::new();
+    let mut pcm_cache: HashMap<String, CachedPcm> = HashMap::new();
+    let mut trimmed_cache: TrimmedSliceCache = HashMap::new();
     let mut decoded_progs: Vec<(KontaktProgramMeta, Vec<SampleZone>, bool)> = Vec::new();
     for prog in &multi.programs {
         let is_drum = prog.midi_channel == 9
             || prog.midi_channel == 10
             || is_drum_program_name(&prog.name);
-        let zones = decode_program_zones_with_loader(prog, is_drum, &multi.filenames, |fname| {
-            let key = fname.to_lowercase();
-            if let Some(cached) = pcm_cache.get(&key) {
-                return Some(Arc::clone(cached));
-            }
-            let (orig_name, raw) = sample_lookup.get(&key)?;
-            let tup = decode_sample_bytes(orig_name, raw).ok()?;
-            let arc = Arc::new(tup);
-            pcm_cache.insert(key, Arc::clone(&arc));
-            Some(arc)
-        });
+        let zones = decode_program_zones_with_loader(
+            prog,
+            is_drum,
+            &multi.filenames,
+            &mut trimmed_cache,
+            |fname| {
+                let key = fname.to_lowercase();
+                if let Some((l, r, sr)) = pcm_cache.get(&key) {
+                    return Some((Arc::clone(l), Arc::clone(r), *sr));
+                }
+                let (orig_name, raw) = sample_lookup.get(&key)?;
+                let (l, r, sr) = decode_sample_bytes(orig_name, raw).ok()?;
+                let arc_l = Arc::new(l);
+                let arc_r = if r.is_empty() {
+                    Arc::clone(&arc_l)
+                } else {
+                    Arc::new(r)
+                };
+                pcm_cache.insert(key, (Arc::clone(&arc_l), Arc::clone(&arc_r), sr));
+                Some((arc_l, arc_r, sr))
+            },
+        );
         if !zones.is_empty() {
             decoded_progs.push((prog.clone(), zones, is_drum));
         }
     }
+    drop(pcm_cache);
+    drop(trimmed_cache);
     if decoded_progs.is_empty() {
         return Err(format!(
             "Nenhum sample (.ncw/.wav) carregável encontrado para '{nkm_name}'"
