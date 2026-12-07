@@ -22,3 +22,6 @@ src-tauri/gen/
 *.mid
 # Generated Wasm bindings (rebuilt by scripts/build-wasm.sh)
 src/wasm-pkg/
+
+# Local test PDF
+relatorio-vendas-violoes.pdf
