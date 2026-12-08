@@ -553,10 +553,11 @@ export function App() {
       arrangerRevision.current++;
       setAppMode("kontakt");
       setImportedKontaktFolder(importedFolderState(result));
-      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
-        `Kit carregado: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
+        result.persistence_error
+          ? `Kit carregado: ${result.summary.file_name} (aviso ao salvar no navegador: ${result.persistence_error})`
+          : `Kit carregado: ${result.summary.file_name} (${result.summary.instruments.length} timbres, ${result.summary.styles.length} ritmo(s))`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao importar pasta: ${String(err)}`);
@@ -579,10 +580,11 @@ export function App() {
       arrangerRevision.current++;
       setAppMode("kontakt");
       setImportedKontaktFolder(importedFolderState(result));
-      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
-        `Pasta carregada: ${result.folder_name} (${result.entries.length} kit(s))`,
+        result.persistence_error
+          ? `Pasta carregada: ${result.folder_name} (${result.entries.length} kit(s)) — aviso ao salvar no navegador: ${result.persistence_error}`
+          : `Pasta carregada: ${result.folder_name} (${result.entries.length} kit(s))`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao carregar pasta: ${String(err)}`);
@@ -703,10 +705,11 @@ export function App() {
       }
       arrangerRevision.current++;
       setImportedMusicFolder(importedFolderState(result));
-      if (result.persistence_error) setStatusMsg(`Falha ao manter a pasta após fechar o navegador: ${result.persistence_error}`);
       setArranger(result.summary);
       setStatusMsg(
-        `Pasta .Music carregada: ${result.folder_name} (${result.entries.length} ritmo(s))`,
+        result.persistence_error
+          ? `Pasta .Music carregada: ${result.folder_name} (${result.entries.length} ritmo(s)) — aviso ao salvar no navegador: ${result.persistence_error}`
+          : `Pasta .Music carregada: ${result.folder_name} (${result.entries.length} ritmo(s))`,
       );
     } catch (err) {
       setStatusMsg(`Falha ao carregar pasta .Music: ${String(err)}`);
