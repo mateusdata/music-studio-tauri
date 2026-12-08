@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, FolderOpen, Music2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderOpen, Music2, SlidersHorizontal } from "lucide-react";
 import { SearchableSelect } from "./SearchableSelect";
 import type { MusicPackageSummary } from "../types/engine";
 
@@ -30,6 +30,8 @@ export interface VoicesSplitPanelProps {
   onPickInstrumentDialog: () => void;
   sustainOn?: boolean;
   onToggleSustain?: () => void;
+  onOpenVelocitySettings?: () => void;
+  velocitySettingsReady?: boolean;
 }
 
 /**
@@ -42,6 +44,8 @@ export function VoicesSplitPanel({
   onPickInstrumentDialog,
   sustainOn = false,
   onToggleSustain,
+  onOpenVelocitySettings,
+  velocitySettingsReady = true,
 }: VoicesSplitPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -61,6 +65,22 @@ export function VoicesSplitPanel({
     () => [{ value: "", label: "-- Só Acorde / Mudo --" }, ...playableInstrumentOptions],
     [playableInstrumentOptions],
   );
+
+  const canStepUpper1 = playableInstrumentOptions.length > 1;
+  const stepUpper1 = (delta: -1 | 1) => {
+    if (playableInstrumentOptions.length <= 1) return;
+    const currentIdx = playableInstrumentOptions.findIndex(
+      (opt) => Number(opt.value) === arranger.upper1_instrument,
+    );
+    const nextIdx =
+      currentIdx === -1
+        ? delta > 0
+          ? 0
+          : playableInstrumentOptions.length - 1
+        : (currentIdx + delta + playableInstrumentOptions.length) %
+          playableInstrumentOptions.length;
+    onVoiceChange("upper1", Number(playableInstrumentOptions[nextIdx].value));
+  };
 
   return (
     <section className="panel-card arranger-voices-card">
@@ -95,7 +115,32 @@ export function VoicesSplitPanel({
 
       <div className="voice-slots-grid voice-slots-primary">
         <div className="voice-slot-box voice-slot-box-primary">
-          <span className="voice-tag voice-tag-u1">UPPER 1 (Solo)</span>
+          <div className="lcd-style-header">
+            <span className="voice-tag voice-tag-u1">UPPER 1 (Solo)</span>
+            <div className="lcd-style-nav" role="group" aria-label="Trocar timbre Upper 1">
+              <button
+                type="button"
+                className="btn btn-xs lcd-nav-btn"
+                aria-label="Timbre anterior"
+                title="Voltar para o timbre anterior"
+                disabled={!canStepUpper1}
+                onClick={() => stepUpper1(-1)}
+              >
+                <ChevronLeft size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs lcd-nav-btn lcd-nav-next"
+                aria-label="Próximo timbre"
+                title="Avançar para o próximo timbre"
+                disabled={!canStepUpper1}
+                onClick={() => stepUpper1(1)}
+              >
+                <span>Próximo Timbre</span>
+                <ChevronRight size={12} />
+              </button>
+            </div>
+          </div>
           <SearchableSelect
             ariaLabel="Upper 1 Instrument"
             value={String(arranger.upper1_instrument)}
@@ -105,6 +150,22 @@ export function VoicesSplitPanel({
           />
         </div>
       </div>
+
+      {onOpenVelocitySettings && (
+        <div className="voice-utility-row">
+          <button
+            type="button"
+            className="btn btn-xs"
+            disabled={!velocitySettingsReady}
+            onClick={onOpenVelocitySettings}
+            aria-label="Curva de velocidade"
+            title="Abrir ajustes da curva de velocidade MIDI"
+          >
+            <SlidersHorizontal size={12} />
+            <span>Curva de velocidade</span>
+          </button>
+        </div>
+      )}
 
       {showAdvanced && (
         <div className="voices-advanced-drawer">

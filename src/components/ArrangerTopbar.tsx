@@ -50,8 +50,8 @@ export interface ArrangerTopbarProps {
   onMidiConnect: (portName: string) => void;
   onExportWav: () => void;
   onOpenLogs: () => void;
-  onVelocitySettings: () => void;
-  velocitySettingsReady: boolean;
+  onVelocitySettings?: () => void;
+  velocitySettingsReady?: boolean;
   onResetInstruments: () => void;
   onSaveConfiguration: () => void;
   onClearConfiguration: () => void;
@@ -122,8 +122,6 @@ export function ArrangerTopbar({
   onMidiConnect,
   onExportWav,
   onOpenLogs,
-  onVelocitySettings,
-  velocitySettingsReady,
   onResetInstruments,
   onSaveConfiguration,
   onClearConfiguration,
@@ -355,7 +353,6 @@ export function ArrangerTopbar({
             </div>
             <div className="tools-menu-divider" />
             <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
-            <button type="button" className="btn" disabled={!velocitySettingsReady} onClick={onVelocitySettings}>Curva de velocidade</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onSaveConfiguration}>Salvar configuração atual</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onClearConfiguration}>Remover configuração salva</button>

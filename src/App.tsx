@@ -1383,8 +1383,6 @@ export function App() {
         onClearImportedFolder={handleClearImportedFolder}
         onMidiConnect={handleMidiConnect}
         onOpenLogs={() => setLogsOpen(true)}
-        onVelocitySettings={() => setVelocityOpen(true)}
-        velocitySettingsReady={midiConfigReady}
         onExportWav={handleExportWav}
         onResetInstruments={handleResetInstruments}
         onSaveConfiguration={handleSaveConfiguration}
@@ -1418,6 +1416,8 @@ export function App() {
             onPickInstrumentDialog={handlePickInstrumentDialog}
             sustainOn={sustainOn}
             onToggleSustain={handleToggleSustain}
+            onOpenVelocitySettings={() => setVelocityOpen(true)}
+            velocitySettingsReady={midiConfigReady}
           />
         </div>
 

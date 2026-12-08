@@ -1137,4 +1137,26 @@ describe("Arranger F1-F12 keyboard shortcuts", () => {
       expect(scrollSpy).toHaveBeenCalledWith({ block: "center" });
     });
   });
+
+  it("steps Upper 1 instruments with Next/Prev buttons and moves Curva de velocidade below Upper 1", () => {
+    render(<App />);
+
+    const optionsMenu = screen.getByLabelText("Ferramentas").closest("details");
+    expect(optionsMenu).not.toBeNull();
+    expect(
+      within(optionsMenu!).queryByRole("button", { name: "Curva de velocidade" }),
+    ).not.toBeInTheDocument();
+
+    const velocityBtn = screen.getByRole("button", { name: "Curva de velocidade" });
+    fireEvent.click(velocityBtn);
+    expect(screen.getByRole("dialog", { name: "Curva de velocidade" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar curva de velocidade" }));
+
+    const u1Trigger = screen.getByLabelText("Upper 1 Instrument Trigger");
+    const initialText = u1Trigger.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Próximo timbre" }));
+    expect(u1Trigger.textContent).not.toBe(initialText);
+    fireEvent.click(screen.getByRole("button", { name: "Timbre anterior" }));
+    expect(u1Trigger.textContent).toBe(initialText);
+  });
 });
