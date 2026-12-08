@@ -26,7 +26,6 @@ export function MixerPanel({
   trackVolumes,
   trackInstruments,
   instruments,
-  soundfontName,
   onMasterVolumeChange,
   onTrackVolumeChange,
   onTrackInstrumentChange,
@@ -73,14 +72,6 @@ export function MixerPanel({
           {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
         <div className="panel-title-actions">
-          {soundfontName && (
-            <span
-              className="badge-subtle sf2-badge"
-              title={`SoundFont ativo: ${soundfontName}`}
-            >
-              {soundfontName}
-            </span>
-          )}
           <button
             type="button"
             className="btn btn-xs btn-sty-soft"

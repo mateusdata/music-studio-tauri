@@ -503,7 +503,7 @@ export function App() {
     }
   }, [importedMusicFolder]);
 
-  const handleLoadKontaktPackage = useCallback(async (filePath: string) => {
+  const handleLoadKontaktPackage = useCallback(async (filePath: string, autoPlayOnSwitch = true) => {
     if (!filePath) return;
     arrangerRevision.current++;
     if (!engineClient.hasLiveBackend()) {
@@ -513,13 +513,17 @@ export function App() {
         file_name: name,
         file_path: filePath,
         source_format: "kontakt",
+        rhythm_playing: autoPlayOnSwitch ? true : prev.rhythm_playing,
       }));
       setStatusMsg(`Kit (preview): ${name}`);
       return;
     }
     setStatusMsg("Carregando kit (.nkm / .ncw + .STY)...");
     try {
-      const nextState = await engineClient.loadKontaktPackage(filePath);
+      let nextState = await engineClient.loadKontaktPackage(filePath);
+      if (autoPlayOnSwitch && !nextState.rhythm_playing && nextState.styles.length > 0) {
+        nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+      }
       arrangerRevision.current++;
       setArranger(nextState);
       if (!importedKontaktFolder) {
@@ -600,7 +604,7 @@ export function App() {
         }
         setAppMode("kontakt");
         if (importedKontaktFolder && importedKontaktFolder.packages.length > 0) {
-          await handleLoadKontaktPackage(importedKontaktFolder.packages[0].file_path);
+          await handleLoadKontaktPackage(importedKontaktFolder.packages[0].file_path, false);
           return;
         }
         if (!engineClient.hasLiveBackend()) {
@@ -620,7 +624,7 @@ export function App() {
           const list = await engineClient.listKontaktPackages();
           setKontaktPackages(list);
           if (list.length > 0) {
-            await handleLoadKontaktPackage(list[0].file_path);
+            await handleLoadKontaktPackage(list[0].file_path, false);
           } else {
             await unloadWebPackage();
             setStatusMsg("Nenhum kit encontrado. Clique em 'Importar um kit'.");
@@ -1190,7 +1194,7 @@ export function App() {
           setKontaktPackages(list);
         }
         if (list.length > 0) {
-          await handleLoadKontaktPackage(list[0].file_path);
+          await handleLoadKontaktPackage(list[0].file_path, false);
         }
       } else {
         const list = engineClient.isWebRuntime() ? await engineClient.listMusicPackages() : packages;

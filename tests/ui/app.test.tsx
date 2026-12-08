@@ -666,7 +666,7 @@ describe("Piangutec Arranger App UI", () => {
     await waitFor(() => {
       expect(pickSf2Spy).toHaveBeenCalledTimes(1);
     });
-    expect(await screen.findAllByText("GeneralUser_GS.sf2")).toHaveLength(2);
+    expect(await screen.findAllByText("GeneralUser_GS.sf2")).toHaveLength(1);
   });
 
   it("wires per-track instrument override and One Touch Setting (OTS) presets in Tauri mode", async () => {
@@ -845,7 +845,7 @@ describe("Piangutec Arranger App UI", () => {
   it("supports track instrument override, disabled OTS placeholders, and preview dialog fallbacks without Tauri", () => {
     render(<App />);
 
-    expect(screen.getAllByText("FluidR3_GM.sf2")).toHaveLength(2);
+    expect(screen.getAllByText("FluidR3_GM.sf2")).toHaveLength(1);
     for (const slot of [1, 2, 3, 4]) {
       expect(screen.getByRole("button", { name: `OTS ${slot}` })).toBeDisabled();
     }

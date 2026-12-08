@@ -136,7 +136,7 @@ export function VoicesSplitPanel({
                 disabled={!canStepUpper1}
                 onClick={() => stepUpper1(1)}
               >
-                <span>Próximo Timbre</span>
+                <span>Próx</span>
                 <ChevronRight size={12} />
               </button>
             </div>
